@@ -727,7 +727,9 @@ extension _TreeKit on OutdoorScene {
     final leanZ = (random.nextDouble() - 0.5) * scale * 0.3;
     final wobble = random.nextDouble() * math.pi * 2;
     final bottomY = baseY - 0.12;
-    final topY = baseY + trunkHeight * 0.86;
+    // Continue the tapered trunk into the crown. Branch roots overlap its
+    // interior instead of meeting an exposed, flat-ended stump.
+    final topY = baseY + trunkHeight + scale * 0.7;
     (double, double, double) spine(double t) {
       final bend = math.pow(t, 1.4);
       return (
@@ -756,7 +758,8 @@ extension _TreeKit on OutdoorScene {
       final t = i / rings;
       final c = spine(t);
       final flare = math.exp(-t * 7);
-      final radius = scale * (0.165 - 0.05 * t) + scale * 0.15 * flare;
+      final radius =
+          scale * (0.165 - 0.15 * math.pow(t, 1.8)) + scale * 0.15 * flare;
       for (var j = 0; j <= sides; j += 1) {
         final a = j / sides * math.pi * 2;
         final ridge = ridges[j];
@@ -893,8 +896,8 @@ extension _TreeKit on OutdoorScene {
         );
       }
     }
-    final top = spine(1);
-    final below = spine(0.85);
+    final top = spine(0.6);
+    final below = spine(0.5);
     final dx = top.$1 - below.$1;
     final dy = top.$2 - below.$2;
     final dz = top.$3 - below.$3;
@@ -1089,8 +1092,8 @@ extension _TreeKit on OutdoorScene {
       scale * 0.03,
       color: const _Rgb.hex(0x5A4638),
       barkCell: _LeafAtlas.bark,
-      sides: near ? 8 : 5,
-      rings: near ? 5 : 2,
+      sides: near ? 12 : 7,
+      rings: near ? 10 : 4,
     );
     final hue = random.nextDouble();
     final reachToward = random.nextDouble() * math.pi * 2;

@@ -36,6 +36,30 @@ void main() {
     daylight: 0,
   );
 
+  test('city continues past the old side and depth limits', () {
+    final city = OutdoorScene.build(OutdoorEnvironment.city, wallZ: -8)
+      ..relight(noon);
+    addTearDown(city.dispose);
+    var left = false;
+    var right = false;
+    var distant = false;
+    city.group.traverse((object) {
+      final position = object.geometry?.getAttributeFromString('position');
+      if (position == null) return;
+      for (var i = 0; i < position.count; i++) {
+        final x = position.getX(i)!.toDouble();
+        final y = position.getY(i)!.toDouble();
+        final z = position.getZ(i)!.toDouble();
+        if (y > 2 && z < -45) {
+          left = left || x < -150;
+          right = right || x > 150;
+          distant = distant || z < -150;
+        }
+      }
+    });
+    expect(left && right && distant, isTrue);
+  });
+
   test('a rebuilt landscape gets its own native texture buffers', () {
     List<three.Texture> texturesFor(OutdoorScene landscape) {
       final textures = <three.Texture>{};

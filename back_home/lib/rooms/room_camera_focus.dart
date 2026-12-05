@@ -52,6 +52,27 @@ RoomFocusPose roomFocusPoseForPoint({
   );
 }
 
+/// Places the eye just inside the actual window, facing through its plane.
+RoomFocusPose roomFocusPoseForWindow({
+  required three.Vector3 eye,
+  required three.Vector3 point,
+  required three.BoundingBox bounds,
+}) {
+  final horizontalInset = math.min(0.2, (bounds.max.x - bounds.min.x) * 0.1);
+  final lowerInset = math.min(0.45, (bounds.max.y - bounds.min.y) * 0.2);
+  final upperInset = math.min(0.25, (bounds.max.y - bounds.min.y) * 0.1);
+  final position = three.Vector3(
+    point.x
+        .clamp(bounds.min.x + horizontalInset, bounds.max.x - horizontalInset)
+        .toDouble(),
+    eye.y
+        .clamp(bounds.min.y + lowerInset, bounds.max.y - upperInset)
+        .toDouble(),
+    bounds.max.z + 0.12,
+  );
+  return (position: position, yaw: 0, pitch: 0);
+}
+
 /// Furniture and built-in surfaces share one depth ordering. Furniture behind
 /// a window must not win simply because it belongs to a different collection.
 three.Intersection? nearestRoomTapIntersection(

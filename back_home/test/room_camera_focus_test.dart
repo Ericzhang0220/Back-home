@@ -40,6 +40,44 @@ three.Mesh _box(double w, double h, double d, double x, double y, double z) {
 }
 
 void main() {
+  test('window focus reaches the glass from near, far and sideways', () {
+    for (final width in [2.0, 4.9, 7.0]) {
+      final bounds = three.BoundingBox(
+        three.Vector3(1 - width / 2, 1, -7.76),
+        three.Vector3(1 + width / 2, 3.7, -7.68),
+      );
+      for (final eye in [
+        three.Vector3(0, 1.9, 0),
+        three.Vector3(4, 1.1, -7),
+        three.Vector3(-2, 2.3, -7.4),
+      ]) {
+        for (final x in [bounds.min.x, 1.0, bounds.max.x]) {
+          final pose = roomFocusPoseForWindow(
+            eye: eye,
+            point: three.Vector3(x, 1.1, -7.7),
+            bounds: bounds,
+          );
+          expect(pose.position.z, closeTo(bounds.max.z + 0.12, 1e-6));
+          expect(
+            pose.position.x,
+            inInclusiveRange(
+              bounds.min.x + 0.2 - 1e-6,
+              bounds.max.x - 0.2 + 1e-6,
+            ),
+          );
+          expect(pose.position.y, greaterThanOrEqualTo(1.45));
+          expect(pose.yaw, 0);
+          final repeated = roomFocusPoseForWindow(
+            eye: pose.position,
+            point: three.Vector3(x, 1.1, -7.7),
+            bounds: bounds,
+          );
+          expect(repeated.position.distanceTo(pose.position), lessThan(1e-6));
+        }
+      }
+    }
+  });
+
   test(
     'taps across an already focused window do not restart camera flights',
     () {

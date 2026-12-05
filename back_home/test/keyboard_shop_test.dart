@@ -54,7 +54,7 @@ void main() {
       expect(store.owned, contains(keyboardSkins.first.id));
       await tester.tap(find.text('Use keyboard'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('All app pages'));
+      await tester.tap(find.text('All pages'));
       await tester.pumpAndSettle();
       expect(store.scope, KeyboardUseScope.allPages);
       expect(room.likesBalance, 210);

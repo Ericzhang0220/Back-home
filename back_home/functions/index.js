@@ -25,7 +25,7 @@ const MAX_OUTPUT_TOKENS = 420;
 /** Per-user model calls allowed per calendar day (UTC). */
 const DAILY_MESSAGE_LIMIT = 150;
 /** Hall posters one account may submit for moderation per UTC day. */
-const DAILY_POST_MODERATION_LIMIT = 50;
+const DAILY_POST_MODERATION_LIMIT = 10;
 const MAX_HALL_TOPIC_CHARS = 13;
 const MAX_HALL_MESSAGE_CHARS = 2000;
 const MODERATION_MODEL = "omni-moderation-latest";

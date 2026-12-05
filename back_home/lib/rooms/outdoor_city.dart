@@ -127,6 +127,8 @@ class CityScene extends OutdoorScene {
     final solids = _LitMesh(wrap: 0.2);
     final foliage = _LitMesh(wrap: 0.45);
     _buildSkyline(solids);
+    _buildOuterCity(solids);
+    _buildDistantGround();
     _buildDistantLights();
     _buildBridge(solids);
     _buildRoad(solids);
@@ -139,6 +141,61 @@ class CityScene extends OutdoorScene {
       ..add(_halos.createMesh())
       ..add(_beacons.createMesh());
     _buildCars();
+  }
+
+  void _buildDistantGround() {
+    final mesh = _LitMesh(wrap: 0.1);
+    for (final (left, right, near, far) in const [
+      (-208.0, -88.0, -4.0, 196.0),
+      (88.0, 208.0, -4.0, 196.0),
+      (-88.0, 88.0, 70.0, 196.0),
+    ]) {
+      for (var v = near; v < far; v += 4) {
+        for (var u = left; u < right; u += 4) {
+          final nextU = math.min(u + 4, right);
+          final nextV = math.min(v + 4, far);
+          (double, double, double) at(double x, double depth) =>
+              (_worldX(x), height(x, depth), _worldZ(depth));
+          _addQuad(
+            mesh,
+            at(u, v),
+            at(nextU, v),
+            at(nextU, nextV),
+            at(u, nextV),
+            _groundColor(u, v, height(u, v), 1),
+          );
+        }
+      }
+    }
+    _addMesh(mesh);
+  }
+
+  // Low-detail blocks continue around the detailed skyline to the horizon.
+  void _buildOuterCity(_LitMesh mesh) {
+    final random = math.Random(0xC17F);
+    for (var v = 41.0; v < 190; v += 9) {
+      for (var u = -198.0; u < 198; u += 9) {
+        if (v < 74 && u.abs() < 94) continue;
+        final x = u + random.nextDouble() * 2;
+        final depth = v + random.nextDouble() * 2;
+        final base = height(x, depth);
+        final h = 3 + random.nextDouble() * 13;
+        _addBox(
+          mesh,
+          _worldX(x),
+          base + h / 2,
+          _worldZ(depth),
+          width: 4 + random.nextDouble() * 3,
+          height: h,
+          depth: 4 + random.nextDouble() * 3,
+          color: _Rgb.lerp(
+            const _Rgb.hex(0x727D83),
+            const _Rgb.hex(0xB0B5B3),
+            random.nextDouble(),
+          ),
+        );
+      }
+    }
   }
 
   // --- Skyline -----------------------------------------------------------------
@@ -282,7 +339,7 @@ class CityScene extends OutdoorScene {
     ];
     const step = 3.7;
     for (var v = 43.0; v < 70; v += step) {
-      for (var u = -74.0; u < 74; u += step) {
+      for (var u = -90.0; u < 90; u += step) {
         if (random.nextDouble() < 0.1) {
           continue;
         }
@@ -291,12 +348,6 @@ class CityScene extends OutdoorScene {
         final width = 2.0 + random.nextDouble() * 1.5;
         final depth = 2.0 + random.nextDouble() * 1.3;
         if (_hitsLandmark(landmarks, bu, bv, width, depth)) {
-          continue;
-        }
-        final dx = bu;
-        final dv = bv + 0.6;
-        // Past the far plane is never drawn.
-        if (dx * dx + dv * dv > 76 * 76) {
           continue;
         }
         // Low blocks up front, rising toward the centre of town.
@@ -1204,10 +1255,10 @@ class CityScene extends OutdoorScene {
     const tint = _Rgb.hex(0x124268);
     final corners = [
       for (final (u, v) in const [
-        (-92.0, 10.0),
-        (92.0, 10.0),
-        (-92.0, 36.5),
-        (92.0, 36.5),
+        (-210.0, 10.0),
+        (210.0, 10.0),
+        (-210.0, 36.5),
+        (210.0, 36.5),
       ])
         river.vertex(_worldX(u), _worldZ(v), flowX: 0.12, tint: tint),
     ];

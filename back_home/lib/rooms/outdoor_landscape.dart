@@ -190,6 +190,7 @@ abstract class OutdoorScene {
     _built = true;
     _buildGround();
     _populate();
+    _addMeadowPlants();
     _addMesh(_leaves);
   }
 
@@ -290,6 +291,69 @@ abstract class OutdoorScene {
     for (final flow in _flows) {
       flow.setKeyLightPosition(x, y, z);
     }
+  }
+
+  /// Small ground-cover plants share one mesh across the sunlit lawn.
+  void _addMeadowPlants() {
+    final mesh = _LitMesh(wrap: 0.5);
+    final random = math.Random(0xF10A);
+    const green = _Rgb.hex(0x4C7935);
+    const petals = [
+      _Rgb.hex(0xF3DE87),
+      _Rgb.hex(0xEDE8D8),
+      _Rgb.hex(0xBAA5CD),
+      _Rgb.hex(0xDDA1AC),
+    ];
+    for (var i = 0; i < 650; i++) {
+      final u = (random.nextDouble() - 0.5) * 32;
+      final v = 1.4 + random.nextDouble() * 7;
+      final y = height(u, v);
+      final slope =
+          math.max(
+            (height(u + 0.2, v) - y).abs(),
+            (height(u, v + 0.2) - y).abs(),
+          ) /
+          0.2;
+      if (y < -2.8 || slope > 0.65) continue;
+      if (this is CityScene && (this as CityScene)._road.distanceTo(u, v) < 2.4) {
+        continue;
+      }
+      final x = _worldX(u);
+      final z = _worldZ(v);
+      final h = 0.1 + random.nextDouble() * 0.18;
+      for (var blade = 0; blade < 3; blade++) {
+        final angle = random.nextDouble() * math.pi * 2;
+        final dx = math.cos(angle) * 0.025;
+        final dz = math.sin(angle) * 0.025;
+        _addQuad(
+          mesh,
+          (x - dx, y + 0.01, z - dz),
+          (x + dx, y + 0.01, z + dz),
+          (x + dx * 2, y + h, z + dz * 2),
+          (x + dx * 1.7, y + h * 1.1, z + dz * 1.7),
+          green,
+          doubleSided: true,
+        );
+      }
+      if (i % 3 != 0) continue;
+      final flowerY = y + h;
+      final tone = petals[random.nextInt(petals.length)];
+      for (var petal = 0; petal < 5; petal++) {
+        final angle = petal / 5 * math.pi * 2;
+        final dx = math.cos(angle) * 0.075;
+        final dz = math.sin(angle) * 0.075;
+        _addQuad(
+          mesh,
+          (x, flowerY, z),
+          (x + dx - dz * 0.4, flowerY + 0.02, z + dz + dx * 0.4),
+          (x + dx * 1.3, flowerY + 0.035, z + dz * 1.3),
+          (x + dx + dz * 0.4, flowerY + 0.02, z + dz - dx * 0.4),
+          tone,
+          doubleSided: true,
+        );
+      }
+    }
+    _addMesh(mesh);
   }
 
   void _addMesh(_LitMesh mesh) {

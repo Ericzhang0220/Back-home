@@ -64,7 +64,7 @@ void main() {
       );
       await tester.tap(find.byType(Switch).first);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('All app pages'));
+      await tester.tap(find.text('All pages'));
       await tester.pumpAndSettle();
       expect(store.scope, KeyboardUseScope.allPages);
       expect(room.likesBalance, balance);

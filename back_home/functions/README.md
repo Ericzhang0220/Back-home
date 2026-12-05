@@ -105,7 +105,7 @@ firebase deploy --only firestore:rules
 | Model | `OPENAI_MODEL` env param | `gpt-4o-mini` |
 | Hall moderation model | `MODERATION_MODEL` in `index.js` | `omni-moderation-latest` |
 | Daily messages per user | `DAILY_MESSAGE_LIMIT` in `index.js` | `150` |
-| Daily Hall reviews per user | `DAILY_POST_MODERATION_LIMIT` in `index.js` | `50` |
+| Daily Hall reviews per user | `DAILY_POST_MODERATION_LIMIT` in `index.js` | `10` |
 | Context window | `HISTORY_LIMIT` in `index.js` | `16` messages |
 | Max reply length | `MAX_OUTPUT_TOKENS` in `index.js` | `420` tokens |
 | Max concurrent instances | `maxInstances` in `index.js` | `10` |

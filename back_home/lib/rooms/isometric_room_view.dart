@@ -224,6 +224,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
   final three.Vector3 _dragIntersection = three.Vector3.zero();
   final three.Vector3 _dragOffset = three.Vector3.zero();
   final List<three.Object3D> _roomTapTargets = [];
+  three.BoundingBox? _windowBounds;
   three.Group? _skyGroup;
   // Built once and relit in place; only the sky group rebuilds on refresh.
   OutdoorScene? _landscape;
@@ -666,7 +667,9 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
     _viewportAspect = safeWidth / safeHeight;
     _camera.aspect = _viewportAspect;
     _camera.near = 0.1;
-    _camera.far = 80;
+    _camera.far = widget.outdoorEnvironment == OutdoorEnvironment.city
+        ? 240
+        : 100;
 
     final roomDepth =
         RoomEditorController.roomDepth * RoomEditorController.cellSize;
@@ -685,20 +688,33 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
           : widget.nightMode
           ? three.Vector3(-0.5, 0.6, -3.4)
           : three.Vector3(1.0, 0.9, farWallZ + 0.48);
-      final pose = roomFocusPoseForPoint(
-        eye: _cameraPosed ? _camera.position : three.Vector3(0, _eyeHeight, 0),
-        point: _focusAnchor ?? fallbackAnchor,
-        standDistance: widget.outsideView
-            ? 1.1
-            : widget.nightMode
-            ? 2.0
-            : 2.6,
-        maxX:
-            RoomEditorController.roomWidth * RoomEditorController.cellSize / 2 -
-            _cameraPanWallPaddingX,
-        maxZ: roomDepth / 2 - _cameraPanWallPaddingZ,
-        minEyeHeight: widget.nightMode ? 1.7 : 0.7,
-      );
+      final windowBounds = _windowBounds;
+      final pose = widget.outsideView && windowBounds != null
+          ? roomFocusPoseForWindow(
+              eye: _cameraPosed
+                  ? _camera.position
+                  : three.Vector3(0, _eyeHeight, 0),
+              point: _focusAnchor ?? fallbackAnchor,
+              bounds: windowBounds,
+            )
+          : roomFocusPoseForPoint(
+              eye: _cameraPosed
+                  ? _camera.position
+                  : three.Vector3(0, _eyeHeight, 0),
+              point: _focusAnchor ?? fallbackAnchor,
+              standDistance: widget.outsideView
+                  ? 1.1
+                  : widget.nightMode
+                  ? 2.0
+                  : 2.6,
+              maxX:
+                  RoomEditorController.roomWidth *
+                      RoomEditorController.cellSize /
+                      2 -
+                  _cameraPanWallPaddingX,
+              maxZ: roomDepth / 2 - _cameraPanWallPaddingZ,
+              minEyeHeight: widget.nightMode ? 1.7 : 0.7,
+            );
       _cameraPanOffset.setValues(
         pose.position.x,
         pose.position.y - _eyeHeight,
@@ -925,6 +941,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
         settings: three.Settings(
           antialias: true,
           alpha: true,
+          shadowMapType: three.PCFSoftShadowMap,
           // Fallback during setup; the closed sky dome covers the background
           // once the room scene is ready.
           clearColor: _hex(_windowFrameColor),
@@ -950,6 +967,9 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
     final roomDepth =
         RoomEditorController.roomDepth * RoomEditorController.cellSize;
     final scene = _threeJs!.scene;
+    final pendantZ = -roomDepth / 2 + 3.1;
+    const pendantX = 2.4;
+    const pendantY = 3.55;
 
     final ambient = three.AmbientLight(0xe8d8c8, 0.3);
     scene.add(ambient);
@@ -962,10 +982,11 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
     keyLight.position.setValues(-3.4, 7.2, 5.8);
     keyLight.castShadow = true;
     keyLight.target!.position.setValues(0, 0.2, -2.5);
-    keyLight.shadow!.mapSize.setValues(2048, 2048);
+    keyLight.shadow!.mapSize.setValues(4096, 4096);
     keyLight.shadow!.bias = -0.0008;
     keyLight.shadow!.normalBias = 0.02;
-    keyLight.shadow!.radius = 3;
+    // Keep the filter close to one texel so nearby shadows retain their shape.
+    keyLight.shadow!.radius = 1;
     final shadowCamera = keyLight.shadow!.camera as three.OrthographicCamera;
     // Widened to cover the now-deeper room so shadows reach the far half.
     shadowCamera
@@ -980,8 +1001,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
     scene.add(keyLight.target!);
 
     final warmLamp = three.PointLight(0xf3bea0, 0.72, 14, 2);
-    // Anchored to the far half so it keeps lighting the desk niche.
-    warmLamp.position.setValues(2.4, 3.7, -roomDepth / 2 + 3.2);
+    warmLamp.position.setValues(pendantX, pendantY, pendantZ);
     scene.add(warmLamp);
 
     final platform = _box(
@@ -1098,17 +1118,17 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
       (w: frameThickness, h: frameHeight, x: -1.37, y: 2.35),
       (w: frameThickness, h: frameHeight, x: 3.37, y: 2.35),
     ]) {
-      scene.add(
-        _box(
-          width: bar.w,
-          height: bar.h,
-          depth: 0.1,
-          color: _windowFrameColor,
-          // Thin trim magnifies shadow-map texels at the desk viewpoint.
-          // Keep its lighting and cast shadows without receiving that map.
-          receiveShadow: false,
-        )..position.setValues(bar.x, bar.y, frameZ),
-      );
+      final framePart = _box(
+        width: bar.w,
+        height: bar.h,
+        depth: 0.1,
+        color: _windowFrameColor,
+        // Thin trim magnifies shadow-map texels at the desk viewpoint.
+        // Keep its lighting and cast shadows without receiving that map.
+        receiveShadow: false,
+      )..position.setValues(bar.x, bar.y, frameZ);
+      scene.add(framePart);
+      _registerRoomTapSurface(framePart, _RoomTapTarget.window);
     }
 
     final rearWindowGlass = three.Mesh(
@@ -1134,12 +1154,15 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
 
     final mullion = _box(
       width: 0.12,
-      height: 2.25,
-      depth: 0.08,
+      // Share the outer uprights' span and plane so both ends join the rails,
+      // including when the camera looks up from close to the window.
+      height: frameHeight,
+      depth: 0.1,
       color: const Color(0xFF5B463B),
       receiveShadow: false,
-    )..position.setValues(1.0, 2.28, -roomDepth / 2 + 0.24);
+    )..position.setValues(1.0, 2.35, frameZ);
     scene.add(mullion);
+    _registerRoomTapSurface(mullion, _RoomTapTarget.window);
 
     final windowSeat = _box(
       width: 5.1,
@@ -1176,26 +1199,27 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
     }
     _addDeskStool(scene, roomDepth);
 
-    final pendantZ = -roomDepth / 2 + 3.1;
     final pendantStem = _box(
       width: 0.05,
       height: 0.82,
       depth: 0.05,
       color: const Color(0xFF1D1715),
-    )..position.setValues(2.4, 4.15, pendantZ);
+      castShadow: false,
+    )..position.setValues(pendantX, 4.15, pendantZ);
     scene.add(pendantStem);
 
     final pendant =
         three.Mesh(
-            three.SphereGeometry(0.3, 18, 18),
+            three.SphereGeometry(0.3, 32, 24),
             three.MeshPhongMaterial.fromMap({
               'color': _hex(const Color(0xFFE0BDAD)),
               'emissive': 0xf0b89e,
-              'emissiveIntensity': 0.18,
+              'emissiveIntensity': 0.7,
             }),
           )
-          ..position.setValues(2.4, 3.55, pendantZ)
-          ..castShadow = true;
+          ..position.setValues(pendantX, pendantY, pendantZ)
+          // The luminous globe must not silhouette itself in the room light.
+          ..castShadow = false;
     scene.add(pendant);
 
     _addDecorDoor(scene, roomWidth, roomDepth);
@@ -2099,6 +2123,10 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
       ..renderOrder = 20;
     _roomTapTargets.add(mesh);
     scene.add(mesh);
+    if (target == _RoomTapTarget.window) {
+      mesh.updateMatrixWorld(true);
+      _windowBounds = three.BoundingBox().setFromObject(mesh);
+    }
   }
 
   void _attachPointerEvents() {
@@ -2537,7 +2565,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
         _cameraPanWallPaddingX;
     final maxPanZ =
         RoomEditorController.roomDepth * RoomEditorController.cellSize / 2 -
-        _cameraPanWallPaddingZ;
+        (widget.outsideView ? 0.08 : _cameraPanWallPaddingZ);
 
     final targetX = (_cameraPanOffset.x + panX)
         .clamp(-maxPanX, maxPanX)
@@ -3030,7 +3058,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
     if (target == null) {
       return;
     }
-    if (target != _RoomTapTarget.radio) {
+    if (target != _RoomTapTarget.radio && target != _RoomTapTarget.window) {
       final isFocused = switch (target) {
         _RoomTapTarget.window => widget.outsideView,
         _RoomTapTarget.desk => widget.deskFocused,

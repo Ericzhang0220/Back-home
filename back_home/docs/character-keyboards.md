@@ -39,7 +39,7 @@ Letters remain real interactive controls rather than a flattened image.
 - Glasshouse Whisper is the free starter keyboard, initially applied to
   AI chats. The other 19 keyboards currently cost 26–34 of the existing Likes.
 - Each preview supports typing before purchase. Buy/apply asks for **AI chats
-  only** or **All app pages**. AI includes character discovery, direct AI chats
+  only** or **All pages**. AI includes character discovery, direct AI chats
   and Tutor. All pages means editable fields inside Chet; it does not install
   an iOS keyboard extension or affect other apps.
 - Owned skins can be reapplied or change scope without another charge. Shop

@@ -99,7 +99,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                           Text(
                             scope == KeyboardUseScope.aiOnly
                                 ? 'AI chats only'
-                                : 'All app pages',
+                                : 'All pages',
                             style: const TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w700,
@@ -151,7 +151,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
     final status = active
         ? (store.scope == KeyboardUseScope.aiOnly
               ? 'On · AI chats only'
-              : 'On · All app pages')
+              : 'On · All pages')
         : 'Off';
     return Card(
       child: ListTile(

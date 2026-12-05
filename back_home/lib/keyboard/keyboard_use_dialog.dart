@@ -34,7 +34,7 @@ Future<String?> offerKeyboardUse(
               onPressed: () =>
                   Navigator.pop(context, KeyboardUseScope.allPages),
               icon: const Icon(Icons.apps_rounded),
-              label: const Text('All app pages'),
+              label: const Text('All pages'),
             ),
             TextButton(
               onPressed: () => Navigator.pop(context),

@@ -297,8 +297,6 @@ class _RoomScreenState extends State<RoomScreen> {
               source: music.source,
               statusMessage: music.statusMessage,
               appleMusicAvailable: music.isAppleMusicAvailable,
-              trackTitle: music.currentTrackTitle,
-              trackSubtitle: music.currentTrackSubtitle,
               onSelectBuiltIn: () => music.switchToBuiltIn(),
               onSelectAppleMusic: () => music.switchToAppleMusic(),
             );
@@ -849,8 +847,6 @@ class _RadioSheet extends StatelessWidget {
     required this.source,
     required this.statusMessage,
     required this.appleMusicAvailable,
-    required this.trackTitle,
-    required this.trackSubtitle,
     required this.onSelectBuiltIn,
     required this.onSelectAppleMusic,
   });
@@ -858,8 +854,6 @@ class _RadioSheet extends StatelessWidget {
   final MusicSource source;
   final String statusMessage;
   final bool appleMusicAvailable;
-  final String? trackTitle;
-  final String? trackSubtitle;
   final VoidCallback onSelectBuiltIn;
   final VoidCallback onSelectAppleMusic;
 
@@ -910,19 +904,6 @@ class _RadioSheet extends StatelessWidget {
                 statusMessage,
                 style: const TextStyle(fontSize: 13, color: AppColors.muted),
               ),
-              if (trackTitle != null) ...[
-                const SizedBox(height: 2),
-                Text(
-                  trackSubtitle == null
-                      ? trackTitle!
-                      : '$trackTitle • $trackSubtitle',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
-                  ),
-                ),
-              ],
               const SizedBox(height: 16),
               _RadioOption(
                 icon: Icons.library_music_rounded,
