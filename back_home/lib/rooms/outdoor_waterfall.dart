@@ -29,24 +29,60 @@ class _WaterfallScene extends OutdoorScene {
   double _mistLevel = 1;
   double _time = 0;
 
+  // Finer than the other scenes, so the rock faces can carry their breaks.
+  @override
+  double get _groundStep => 0.4;
+
   double _gorgeHalfWidth(double v, double n) => 8.5 + v * 0.16 + (n - 0.5) * 3;
+
+  /// Sharp-crested noise: ribs where the field crosses its middle.
+  double _ridged(double x, double y) => 1 - (_fbm(x, y) * 2 - 1).abs();
 
   /// 0 on the gorge floor, 1 on the cliff tops.
   double _cliff(double u, double v) {
     final n = _fbm(u * 0.08 + 3, v * 0.08 - 7);
-    final half = _gorgeHalfWidth(v, n);
+    // The wall line wanders: buttresses and bays every few metres, and
+    // narrow ribs and gullies running down the face.
+    final bays = (_fbm(u * 0.21 + 17, v * 0.21 + 4) - 0.5) * 5.0;
+    final ribs =
+        (_valueNoise(v * 0.55 + 31, u * 0.04) - 0.5) * 2.2 +
+        (_valueNoise(v * 1.3 + 9, u * 0.05 + 4) - 0.5) * 0.9;
+    // The fine ribs would stand as thin spires where the wall frays into
+    // the outlet's shoulders, so they fade out there.
+    final half = _gorgeHalfWidth(v, n) + bays + ribs * (1 - _sillBand(u, v));
     final walls =
-        _smoothstep(half, half + 4.0, u.abs()) *
+        _smoothstep(half, half + 5.0, u.abs()) *
         _smoothstep(4, 10, v) *
         (1 - _notch(u, v));
-    // A near-vertical back wall behind the falls, ragged elsewhere.
+    // A near-vertical back wall behind the falls; either side it curls
+    // forward round the pool and breaks into ragged spurs.
     final nearFalls =
         1 - _smoothstep(6, 9, (u - (_fallLeft + _fallRight) / 2).abs());
-    final backStart = _lipV - 0.2 + (1 - nearFalls) * (n - 0.5) * 3;
+    final side = 1 - nearFalls;
+    final curl = _smoothstep(7, 18, (u - (_fallLeft + _fallRight) / 2).abs());
+    final spurs =
+        (n - 0.5) * 3 +
+        (_fbm(u * 0.25 + 5, v * 0.1 + 9) - 0.5) * 3.5 +
+        (_valueNoise(u * 0.55 + 3, 7) - 0.5) * 2.4 +
+        (_valueNoise(u * 1.3 + 11, 2) - 0.5) * 1.0;
+    final backStart = _lipV - 0.2 - curl * 3.5 + side * spurs;
     final back =
-        _smoothstep(backStart, backStart + 1.2 + (1 - nearFalls), v) *
+        _smoothstep(backStart, backStart + 1.2 + side * 4, v) *
         (1 - _notch(u, v));
     return math.max(walls, back);
+  }
+
+  /// Bedding planes: the climb up a wall comes in steep risers and narrow
+  /// sloping ledges, whose heights wander so they don't read as contours.
+  double _terrace(double c, double u, double v) {
+    if (c <= 0 || c >= 1) return c;
+    const bands = 5.0;
+    final phase = (_fbm(u * 0.06 + 70, v * 0.06 - 30) - 0.5) * 1.2;
+    final x = c * bands + phase;
+    final i = x.floorToDouble();
+    final stepped = (i + _smoothstep(0.4, 0.95, x - i) - phase) / bands;
+    final keep = _smoothstep(0, 0.12, c) * (1 - _smoothstep(0.88, 1, c));
+    return c + (stepped - c) * 0.9 * keep;
   }
 
   // Past the drop the valley swings to run away from the house, along the
@@ -120,11 +156,18 @@ class _WaterfallScene extends OutdoorScene {
   double height(double u, double v) {
     final detail = _fbm(u * 0.2 + 11, v * 0.2 + 5) - 0.5;
     // Grassy rim at the house, then a steep rocky bank into the gorge.
-    var floor = -0.4 - (_floor + 0.4).abs() * _smoothstep(2.5, 8.5, v);
+    // The bank by the house wanders in points and coves, not a straight edge.
+    final cove = (_fbm(u * 0.09 + 21, 3.7) - 0.4) * 5;
+    var floor =
+        -0.4 - (_floor + 0.4).abs() * _smoothstep(2.5 + cove, 8.5 + cove, v);
     floor += detail * 0.9 * _smoothstep(5, 9, v);
-    // Boulder bars break the pool surface, as in the reference.
+    // Boulder bars break the pool surface, as in the reference: knobbly
+    // rock rather than smooth mounds.
     final bars = _smoothstep(0.62, 0.76, _fbm(u * 0.16 + 40, v * 0.16 - 12));
-    floor += bars * 1.7 * _smoothstep(8, 11, v);
+    floor +=
+        bars *
+        (1.4 + (_ridged(u * 0.5 + 3, v * 0.5 - 8) - 0.5) * 0.9) *
+        _smoothstep(8, 11, v);
     // Toward the outlet the floor shelves up to the sill and then drops away.
     final band = _sillBand(u, v);
     if (band > 0) {
@@ -132,7 +175,23 @@ class _WaterfallScene extends OutdoorScene {
       floor += (_outletFloor(u, v) - floor) * toSill * band;
     }
     final cliff = _cliff(u, v);
-    return floor + (_plateauHeight(u, v) - floor) * cliff;
+    final top = _plateauHeight(u, v);
+    // Broken rock on the faces: knobs and cracks that fade out on the flat.
+    // Kept off the wall right behind the curtain, which the water must clear.
+    final behindFalls =
+        (1 - _smoothstep(6, 9, (u - (_fallLeft + _fallRight) / 2).abs())) *
+        _smoothstep(_lipV - 4, _lipV - 1, v);
+    // Calmer on the outlet's shoulders, where the wall frays into the sill.
+    final face =
+        cliff *
+        (1 - cliff) *
+        4 *
+        (1 - behindFalls * 0.8) *
+        (1 - _sillBand(u, v) * 0.85);
+    final crags =
+        (_ridged(u * 0.45 + 13, v * 0.45 - 5) - 0.55) * 1.6 +
+        (_fbm(u * 1.1 + 2, v * 1.1 + 8) - 0.5) * 0.8;
+    return floor + (top - floor) * _terrace(cliff, u, v) + crags * face;
   }
 
   @override
@@ -145,7 +204,19 @@ class _WaterfallScene extends OutdoorScene {
       const _Rgb.hex(0x6B655B),
       fine,
     );
-    final moss = _smoothstep(0.42, 0.62, patch) * (0.55 + ny * 0.45);
+    // Bedding: bands of paler and darker stone across the steep faces, and
+    // dark wet streaks running down them.
+    final steep = 1 - _smoothstep(0.45, 0.8, ny);
+    final strata = _valueNoise(h * 1.3 + 40, (u + v) * 0.03);
+    final streak = _smoothstep(
+      0.6,
+      0.85,
+      _valueNoise(u * 0.9 + v * 0.9, h * 0.08),
+    );
+    color = color.scale(1 + steep * ((strata - 0.5) * 0.35 - streak * 0.25));
+    final moss =
+        _smoothstep(0.42, 0.62, patch) *
+        (0.25 + 0.75 * _smoothstep(0.35, 0.8, ny));
     color = _Rgb.lerp(
       color,
       _Rgb.lerp(const _Rgb.hex(0x3F6E28), const _Rgb.hex(0x6E9A35), fine),
@@ -367,13 +438,21 @@ class _WaterfallScene extends OutdoorScene {
       (u: -10.5, width: 1.3, from: 0.15),
       (u: 8.2, width: 0.9, from: 0.3),
     ]) {
+      // Each row hangs just off the rock face at its height.
+      final faceAt = [
+        for (var row = 0; row < 36; row += 1)
+          _faceV(
+            ribbon.u,
+            top - drop * (ribbon.from + row / 35 * (1 - ribbon.from)),
+          ),
+      ];
       falls.ribbon(36, 8, (s, t) {
         final k = ribbon.from + s * (1 - ribbon.from);
         final u = ribbon.u + (t - 0.5) * ribbon.width * (1 + k * 0.6);
         return (
           x: _worldX(u),
           y: top - drop * k,
-          z: _worldZ(_lipV - 0.2 - k * 0.6),
+          z: _worldZ(faceAt[(s * 35).round()]),
           along: _FlowMesh.fallAlong(drop * (k - ribbon.from)),
           across: u * 2.2,
           base: const _Rgb.hex(0x8EB6BA),
@@ -415,6 +494,25 @@ class _WaterfallScene extends OutdoorScene {
       );
     });
     _addFlow(falls);
+  }
+
+  /// Depth at which the back wall at [u] stands at height [y], less a
+  /// little so water running down it clears the rock.
+  double _faceV(double u, double y) {
+    var v = _lipV + 4;
+    while (v > _lipV - 12 && height(u, v) > y) {
+      v -= 0.05;
+    }
+    // Clear the knobs just either side of the line too.
+    var clear = v;
+    for (final du in const [-0.4, 0.4]) {
+      var w = v;
+      while (w > _lipV - 12 && height(u + du, w) > y) {
+        w -= 0.05;
+      }
+      clear = math.min(clear, w);
+    }
+    return clear - 0.3;
   }
 
   // --- Mist ------------------------------------------------------------------
@@ -543,12 +641,11 @@ class _WaterfallScene extends OutdoorScene {
 
   void _buildRocks(_LitMesh solids) {
     final random = math.Random(0x80C5);
-    final unit = _unitIcosahedron(3);
-    for (var i = 0; i < 46; i += 1) {
+    final unit = _unitIcosahedron(2);
+    for (var i = 0; i < 110; i += 1) {
       final u = (random.nextDouble() - 0.5) * 26;
       final v = 7 + random.nextDouble() * (_lipV - 9);
-      final h = height(u, v);
-      if (_cliff(u, v) > 0.4) {
+      if (_cliff(u, v) > 0.4 || height(u, v) < _water - 1.6) {
         continue;
       }
       // Keep the spill over the sill clear, and the view of it from the
@@ -559,25 +656,222 @@ class _WaterfallScene extends OutdoorScene {
       if (u > 2 && (math.atan2(u, v) - math.atan2(_lipU, _outV)).abs() < 0.24) {
         continue;
       }
-      // Bigger boulders toward the banks, small stones mid-stream.
+      // Water-worn stones mid-stream, larger blocks fallen by the banks;
+      // each sits in a little scatter of smaller ones.
       final bank = _smoothstep(4, 10, u.abs());
-      final size = 0.4 + random.nextDouble() * (0.6 + bank * 1.6);
-      _addRock(
-        solids,
-        unit,
-        random,
-        _worldX(u),
-        math.max(h, _water - 0.3) + size * 0.15,
-        _worldZ(v),
-        size,
-        _Rgb.lerp(
-          const _Rgb.hex(0x7A7064),
-          const _Rgb.hex(0x5A544C),
-          random.nextDouble(),
-        ),
-        moss: const _Rgb.hex(0x4E7A2C),
+      final size =
+          0.22 + math.pow(random.nextDouble(), 1.8) * (0.4 + bank * 0.75);
+      final colour = _Rgb.lerp(
+        const _Rgb.hex(0x7A7064),
+        const _Rgb.hex(0x56504A),
+        random.nextDouble(),
+      );
+      final pieces = 1 + random.nextInt(3);
+      for (var p = 0; p < pieces; p += 1) {
+        final angle = random.nextDouble() * math.pi * 2;
+        final reach = p == 0 ? 0.0 : size * (0.9 + random.nextDouble() * 0.6);
+        final pu = u + math.cos(angle) * reach;
+        final pv = v + math.sin(angle) * reach;
+        final piece = p == 0 ? size : size * (0.25 + random.nextDouble() * 0.3);
+        // In the pool, stones stand in the shallows and break the surface.
+        final ground = math.max(height(pu, pv), _water - piece * 0.22);
+        _addBoulder(
+          solids,
+          unit,
+          random,
+          _worldX(pu),
+          ground,
+          _worldZ(pv),
+          piece,
+          colour.scale(0.92 + random.nextDouble() * 0.14),
+          // Worn smooth in the current; blockier where they fell from above.
+          worn: p == 0 ? 1 - bank * 0.7 : 0.8,
+          // Fallen blocks keep crisp faces.
+          faceted: p == 0 && bank > 0.6,
+        );
+      }
+    }
+  }
+
+  /// A boulder: a lumpy, flattened stone with a few cleaved faces, set down
+  /// into the ground at [baseY] rather than resting on it.
+  void _addBoulder(
+    _LitMesh mesh,
+    List<double> unit,
+    math.Random random,
+    double x,
+    double baseY,
+    double z,
+    double size,
+    _Rgb colour, {
+    required double worn,
+    bool faceted = false,
+  }) {
+    final sx = size * (0.95 + random.nextDouble() * 0.5);
+    final sy = size * (0.42 + random.nextDouble() * 0.3);
+    final sz = size * (0.7 + random.nextDouble() * 0.35);
+    final yaw = random.nextDouble() * math.pi * 2;
+    final c = math.cos(yaw);
+    final sn = math.sin(yaw);
+    final seed = random.nextDouble() * 60;
+    // Cleavage planes: flat faces where the stone split. Worn stones keep
+    // fewer and shallower ones, with the edges softened.
+    final cuts = <(double, double, double, double)>[];
+    final cutCount = 2 + random.nextInt(worn > 0.6 ? 2 : 5);
+    for (var k = 0; k < cutCount; k += 1) {
+      final theta = random.nextDouble() * math.pi * 2;
+      final ny = random.nextDouble() * 1.4 - 0.4;
+      final r = math.sqrt(
+        math.max(0.0, 1 - ny.clamp(-1.0, 1.0) * ny.clamp(-1.0, 1.0)),
+      );
+      cuts.add((
+        math.cos(theta) * r,
+        ny.clamp(-1.0, 1.0),
+        math.sin(theta) * r,
+        0.55 + random.nextDouble() * 0.25 + worn * 0.12,
+      ));
+    }
+    final round = 0.55 + worn * 0.35;
+
+    (double, double, double) shape(double dx, double dy, double dz) {
+      final lump =
+          1 +
+          ((_fbm(dx * 1.4 + seed, dy * 1.4 + dz * 1.1 - seed) - 0.5) * 0.55 +
+              (_fbm(dx * 3.7 - seed, dz * 3.7 + dy * 2.3) - 0.5) * 0.18);
+      var px = dx * lump;
+      var py = dy * lump;
+      var pz = dz * lump;
+      for (final (nx, ny, nz, o) in cuts) {
+        final d = px * nx + py * ny + pz * nz;
+        if (d > o) {
+          // Pushed back onto the plane, mostly: worn stones keep a rounded
+          // edge where the face meets the rest.
+          final over = (d - o) * round;
+          px -= over * nx;
+          py -= over * ny;
+          pz -= over * nz;
+        }
+      }
+      // A flat underside, settled into the bed.
+      if (py < -0.3) {
+        py = -0.3 + (py + 0.3) * 0.25;
+      }
+      return (px * sx, py * sy, pz * sz);
+    }
+
+    // Its flat base sits below the ground, so it reads as bedded, not dropped.
+    final y = baseY + sy * 0.05;
+    (double, double, double) at(double ex, double ey, double ez) {
+      final l = math.sqrt(ex * ex + ey * ey + ez * ez);
+      return shape(ex / l, ey / l, ez / l);
+    }
+
+    /// Surface normal at unit direction (dx, dy, dz), from neighbouring
+    /// points on the surface.
+    (double, double, double) smoothNormal(double dx, double dy, double dz) {
+      final (px, py, pz) = shape(dx, dy, dz);
+      var tx = -dz;
+      var tz = dx;
+      if (tx * tx + tz * tz < 1e-4) {
+        tx = 1;
+        tz = 0;
+      }
+      final tl = math.sqrt(tx * tx + tz * tz);
+      tx /= tl;
+      tz /= tl;
+      final bx = dy * tz;
+      final by = dz * tx - dx * tz;
+      final bz = -dy * tx;
+      const e = 0.05;
+      final (ax, ay, az) = at(dx + tx * e, dy, dz + tz * e);
+      final (cx, cy, cz) = at(dx + bx * e, dy + by * e, dz + bz * e);
+      return _orientedNormal(
+        ax - px,
+        ay - py,
+        az - pz,
+        cx - px,
+        cy - py,
+        cz - pz,
+        px,
+        py,
+        pz,
       );
     }
+
+    for (var i = 0; i < unit.length; i += 9) {
+      final corners = [
+        for (var k = 0; k < 3; k += 1)
+          (unit[i + k * 3], unit[i + k * 3 + 1], unit[i + k * 3 + 2]),
+      ];
+      final points = [for (final (dx, dy, dz) in corners) shape(dx, dy, dz)];
+      (double, double, double)? flat;
+      if (faceted) {
+        final (p0x, p0y, p0z) = points[0];
+        final (p1x, p1y, p1z) = points[1];
+        final (p2x, p2y, p2z) = points[2];
+        flat = _orientedNormal(
+          p1x - p0x,
+          p1y - p0y,
+          p1z - p0z,
+          p2x - p0x,
+          p2y - p0y,
+          p2z - p0z,
+          p0x + p1x + p2x,
+          p0y + p1y + p2y,
+          p0z + p1z + p2z,
+        );
+      }
+      for (var k = 0; k < 3; k += 1) {
+        final (dx, dy, dz) = corners[k];
+        final (px, py, pz) = points[k];
+        final (nx, ny, nz) = flat ?? smoothNormal(dx, dy, dz);
+        // Moss on the tops, darker wet stone low down.
+        var tone = colour;
+        if (ny > 0.5) {
+          tone = _Rgb.lerp(
+            tone,
+            const _Rgb.hex(0x4E7A2C),
+            (ny - 0.5) * 1.3 * (1 - worn * 0.5),
+          );
+        }
+        tone = tone.scale(0.78 + 0.22 * _smoothstep(-0.35, 0.2, dy));
+        mesh.vertex(
+          x + px * c - pz * sn,
+          y + py,
+          z + px * sn + pz * c,
+          nx * c - nz * sn,
+          ny,
+          nx * sn + nz * c,
+          tone,
+          ao: 0.65 + 0.35 * (dy * 0.5 + 0.5),
+        );
+      }
+    }
+  }
+
+  /// Unit normal of the plane spanned by (a, b), turned to face along
+  /// (ox, oy, oz).
+  static (double, double, double) _orientedNormal(
+    double ax,
+    double ay,
+    double az,
+    double bx,
+    double by,
+    double bz,
+    double ox,
+    double oy,
+    double oz,
+  ) {
+    var nx = ay * bz - az * by;
+    var ny = az * bx - ax * bz;
+    var nz = ax * by - ay * bx;
+    if (nx * ox + ny * oy + nz * oz < 0) {
+      nx = -nx;
+      ny = -ny;
+      nz = -nz;
+    }
+    final l = math.sqrt(nx * nx + ny * ny + nz * nz) + 1e-9;
+    return (nx / l, ny / l, nz / l);
   }
 
   static const _jungle = [
@@ -595,6 +889,24 @@ class _WaterfallScene extends OutdoorScene {
     return (u + 0.5).abs() < half && v < _lipV + 4;
   }
 
+  /// Where a trunk of [reach] radius can stand at (u, v): low enough that
+  /// the roots on the downhill side meet the ground, or null where the
+  /// ground is too steep to hold it.
+  double? _footing(double u, double v, double reach, {double maxSlope = 0.6}) {
+    final east = height(u + reach, v);
+    final west = height(u - reach, v);
+    final north = height(u, v + reach);
+    final south = height(u, v - reach);
+    final du = (east - west) / (2 * reach);
+    final dv = (north - south) / (2 * reach);
+    final slope = math.sqrt(du * du + dv * dv);
+    if (slope > maxSlope) {
+      return null;
+    }
+    final lowest = math.min(math.min(east, west), math.min(north, south));
+    return math.min(height(u, v), lowest + 0.08);
+  }
+
   void _buildJungle(_LitMesh foliage, _LitMesh solids) {
     final random = math.Random(0x1A6E);
     const spacing = 2.1;
@@ -609,7 +921,10 @@ class _WaterfallScene extends OutdoorScene {
           continue;
         }
         final cliff = _cliff(tu, tv);
-        final h = height(tu, tv);
+        final h = _footing(tu, tv, 0.4 * scale);
+        if (h == null) {
+          continue;
+        }
         // Rim by the house: only a few trees at the far sides.
         if (tv < 5 && tu.abs() < 9) {
           continue;
@@ -685,7 +1000,7 @@ class _WaterfallScene extends OutdoorScene {
       }
     }
     // Ferns and moss clumps clinging to the gorge walls.
-    for (var i = 0; i < 160; i += 1) {
+    for (var i = 0; i < 260; i += 1) {
       final u = (random.nextDouble() - 0.5) * 50;
       final v = 6 + random.nextDouble() * 24;
       final cliff = _cliff(u, v);
@@ -694,13 +1009,17 @@ class _WaterfallScene extends OutdoorScene {
       if (cliff < 0.3 || cliff > 0.75 || v > _lipV - 4 || _inSightline(u, v)) {
         continue;
       }
-      final h = height(u, v);
+      // On the ledges and in the cracks, where there's footing.
       final size = 0.6 + random.nextDouble() * 0.7;
+      final h = _footing(u, v, 0.35 * size, maxSlope: 1.8);
+      if (h == null) {
+        continue;
+      }
       _addShrub(
         foliage,
         random,
-        _worldX(u + u.sign * 0.8),
-        h - size * 0.25,
+        _worldX(u),
+        h - size * 0.2,
         _worldZ(v),
         size * 1.2,
         _jungle[random.nextInt(_jungle.length)],
