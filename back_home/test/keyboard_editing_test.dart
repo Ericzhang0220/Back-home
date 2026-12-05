@@ -5,6 +5,42 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
+    'English completion replaces the current word and preserves surrounding text',
+    () {
+      final editing = KeyboardEditing(
+        initial: const TextEditingValue(
+          text: 'say hel there',
+          selection: TextSelection.collapsed(offset: 7),
+        ),
+      );
+      addTearDown(editing.dispose);
+      expect(editing.englishSuggestions, contains('hello'));
+      editing.chooseEnglishSuggestion('hello');
+      expect(editing.value.text, 'say hello there');
+      expect(editing.value.selection.baseOffset, 10);
+      editing.sync(
+        const TextEditingValue(
+          text: 'Hel',
+          selection: TextSelection.collapsed(offset: 3),
+        ),
+      );
+      expect(editing.englishSuggestions, contains('Hello'));
+      editing.chooseEnglishSuggestion('Hello');
+      expect(editing.value.text, 'Hello ');
+      editing.sync(
+        const TextEditingValue(
+          text: 'say hello there',
+          selection: TextSelection.collapsed(offset: 6),
+        ),
+      );
+      editing.chooseEnglishSuggestion('help');
+      expect(editing.value.text, 'say help there');
+      editing.toggleSymbols();
+      expect(editing.englishSuggestions, isEmpty);
+    },
+  );
+
+  test(
     'offline pinyin resolves phrases and consumes a sentence in parts',
     () async {
       final editing = KeyboardEditing()

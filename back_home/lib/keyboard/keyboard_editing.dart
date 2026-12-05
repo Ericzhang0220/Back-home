@@ -81,6 +81,204 @@ class KeyboardEditing extends ChangeNotifier {
   String pinyin = '';
   List<PinyinCandidate> get candidates => lexicon?.candidates(pinyin) ?? [];
 
+  // Local word completion. Suggestions never send drafts to a service.
+  static const _englishWords = [
+    'the',
+    'you',
+    'and',
+    'that',
+    'have',
+    'for',
+    'with',
+    'this',
+    'not',
+    'are',
+    'but',
+    'what',
+    'all',
+    'was',
+    'when',
+    'can',
+    'there',
+    'your',
+    'how',
+    'about',
+    'would',
+    'like',
+    'just',
+    'know',
+    'think',
+    'want',
+    'good',
+    'some',
+    'could',
+    'really',
+    'hello',
+    'hey',
+    'help',
+    'here',
+    'happy',
+    'hope',
+    'home',
+    'hi',
+    'hear',
+    'heart',
+    'today',
+    'tomorrow',
+    'thanks',
+    'thank',
+    'talk',
+    'tell',
+    'time',
+    'then',
+    'they',
+    'them',
+    'their',
+    'these',
+    'those',
+    'too',
+    'take',
+    'together',
+    'love',
+    'look',
+    'let',
+    'later',
+    'learn',
+    'life',
+    'little',
+    'listen',
+    'feel',
+    'friend',
+    'fine',
+    'fun',
+    'first',
+    'from',
+    'find',
+    'more',
+    'much',
+    'maybe',
+    'make',
+    'morning',
+    'my',
+    'me',
+    'miss',
+    'nice',
+    'need',
+    'night',
+    'now',
+    'never',
+    'new',
+    'no',
+    'okay',
+    'one',
+    'only',
+    'other',
+    'our',
+    'please',
+    'people',
+    'pretty',
+    'right',
+    'read',
+    'remember',
+    'sorry',
+    'sure',
+    'see',
+    'say',
+    'something',
+    'sometimes',
+    'still',
+    'school',
+    'sleep',
+    'sounds',
+    'same',
+    'understand',
+    'very',
+    'well',
+    'why',
+    'work',
+    'wish',
+    'welcome',
+    'wait',
+    'yes',
+    'yeah',
+    'yesterday',
+    'I',
+    "I'm",
+    "I'll",
+    "I've",
+    "it's",
+    "don't",
+    "can't",
+    "you're",
+    "that's",
+  ];
+
+  TextRange get _englishWordRange {
+    final selection = value.selection;
+    final valid = selection.isValid && selection.end <= value.text.length;
+    if (valid && !selection.isCollapsed) {
+      return TextRange(start: selection.start, end: selection.end);
+    }
+    var start = valid ? selection.extentOffset : value.text.length;
+    var end = start;
+    final letter = RegExp(r"[a-zA-Z']");
+    while (start > 0 && letter.hasMatch(value.text[start - 1])) {
+      start--;
+    }
+    while (end < value.text.length && letter.hasMatch(value.text[end])) {
+      end++;
+    }
+    return TextRange(start: start, end: end);
+  }
+
+  List<String> get englishSuggestions {
+    if (symbols || emoji || chinese) return const [];
+    final range = _englishWordRange;
+    final end = value.selection.isValid && value.selection.isCollapsed
+        ? value.selection.extentOffset.clamp(range.start, range.end)
+        : range.end;
+    final prefix = value.text.substring(range.start, end);
+    if (prefix.isEmpty) {
+      return value.text.trim().isEmpty
+          ? const ['I', 'The', "I'm"]
+          : const ['you', 'the', 'and'];
+    }
+    final matches = _englishWords
+        .where((word) => word.toLowerCase().startsWith(prefix.toLowerCase()))
+        .take(3)
+        .toList();
+    if (matches.isEmpty) return [value.text.substring(range.start, range.end)];
+    final upper = capsLock;
+    final capitalized = prefix[0] == prefix[0].toUpperCase();
+    return matches
+        .map(
+          (word) => upper
+              ? word.toUpperCase()
+              : capitalized
+              ? word[0].toUpperCase() + word.substring(1)
+              : word,
+        )
+        .toList();
+  }
+
+  void chooseEnglishSuggestion(String word) {
+    final range = _englishWordRange;
+    final hasSpace =
+        range.end < value.text.length && value.text[range.end] == ' ';
+    final replacement = hasSpace ? word : '$word ';
+    final text = value.text.replaceRange(range.start, range.end, replacement);
+    _publish(
+      TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(
+          offset: range.start + replacement.length + (hasSpace ? 1 : 0),
+        ),
+      ),
+    );
+    if (!capsLock) shifted = false;
+    notifyListeners();
+  }
+
   void sync(TextEditingValue next) {
     if (next == value) return;
     if (next.text != value.text ||

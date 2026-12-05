@@ -35,7 +35,8 @@ class CharacterKeyboard extends StatelessWidget {
     animation: editing,
     builder: (context, _) => LayoutBuilder(
       builder: (context, bounds) {
-        final short = bounds.maxHeight < 285;
+        final short = bounds.maxHeight < 250;
+        final suggestions = editing.englishSuggestions;
         final rows = editing.emoji
             ? [
                 '😊 🥰 🤍 ✨ 🌿 🌙 💕 ☀️',
@@ -75,49 +76,69 @@ class CharacterKeyboard extends StatelessWidget {
                   ),
                   child: Column(
                     children: [
-                      if (onSystem != null || onHide != null)
-                        SizedBox(
-                          height: short ? 25 : 32,
-                          child: Row(
-                            children: [
-                              const Spacer(),
-                              if (onSystem != null)
-                                Semantics(
-                                  label: 'System keyboard',
-                                  button: true,
-                                  child: IconButton(
-                                    onPressed: onSystem,
-                                    padding: EdgeInsets.zero,
-                                    constraints: const BoxConstraints.tightFor(
-                                      width: 36,
+                      SizedBox(
+                        height: short ? 32 : 40,
+                        child: Row(
+                          children: [
+                            for (final word in suggestions)
+                              Expanded(
+                                child: TextButton(
+                                  onPressed: () {
+                                    HapticFeedback.lightImpact();
+                                    editing.chooseEnglishSuggestion(word);
+                                  },
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: skin.ink,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
                                     ),
-                                    icon: Icon(
-                                      Icons.keyboard_outlined,
-                                      color: skin.ink,
-                                      size: 19,
-                                    ),
+                                    minimumSize: Size.zero,
+                                  ),
+                                  child: Text(
+                                    word,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
-                              if (onHide != null)
-                                Semantics(
-                                  label: 'Hide keyboard',
-                                  button: true,
-                                  child: IconButton(
-                                    onPressed: onHide,
-                                    padding: EdgeInsets.zero,
-                                    constraints: const BoxConstraints.tightFor(
-                                      width: 36,
-                                    ),
-                                    icon: Icon(
-                                      Icons.keyboard_arrow_down_rounded,
-                                      color: skin.ink,
-                                      size: 23,
-                                    ),
+                              ),
+                            if (suggestions.isEmpty) const Spacer(),
+                            if (onSystem != null)
+                              Semantics(
+                                label: 'System keyboard',
+                                button: true,
+                                child: IconButton(
+                                  onPressed: onSystem,
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints.tightFor(
+                                    width: 36,
+                                  ),
+                                  icon: Icon(
+                                    Icons.keyboard_outlined,
+                                    color: skin.ink,
+                                    size: 19,
                                   ),
                                 ),
-                            ],
-                          ),
+                              ),
+                            if (onHide != null)
+                              Semantics(
+                                label: 'Hide keyboard',
+                                button: true,
+                                child: IconButton(
+                                  onPressed: onHide,
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints.tightFor(
+                                    width: 36,
+                                  ),
+                                  icon: Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    color: skin.ink,
+                                    size: 23,
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
+                      ),
                       for (var i = 0; i < rows.length; i++)
                         Expanded(
                           child: Padding(
@@ -298,7 +319,9 @@ class _GlassKeyState extends State<_GlassKey> {
           duration: const Duration(milliseconds: 70),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(skin.radius),
+            borderRadius: BorderRadius.circular(
+              skin.radius.clamp(6, 10).toDouble(),
+            ),
             color: widget.active
                 ? skin.accent.withValues(alpha: _pressed ? 1 : 0.90)
                 : Colors.white.withValues(

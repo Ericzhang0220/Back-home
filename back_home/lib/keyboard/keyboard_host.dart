@@ -159,7 +159,7 @@ class _AppKeyboardHostState extends State<AppKeyboardHost> {
     final visible = _installed && _control.visible;
     final height = math.min(
       media.size.height * 0.49,
-      312 + media.viewPadding.bottom,
+      264 + media.viewPadding.bottom,
     );
     return KeyboardStoreScope(
       store: widget.store,
