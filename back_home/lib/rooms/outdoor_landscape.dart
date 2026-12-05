@@ -10,6 +10,7 @@ part 'outdoor_building_atlas.dart';
 part 'outdoor_city.dart';
 part 'outdoor_city_bridge.dart';
 part 'outdoor_city_facades.dart';
+part 'outdoor_falls.dart';
 part 'outdoor_forest.dart';
 part 'outdoor_island.dart';
 part 'outdoor_kit.dart';
@@ -166,6 +167,9 @@ abstract class OutdoorScene {
     for (final water in _waters) {
       water.dispose();
     }
+    for (final flow in _flows) {
+      flow.dispose();
+    }
     group.dispose();
   }
 
@@ -282,6 +286,9 @@ abstract class OutdoorScene {
   void setKeyLightPosition(double x, double y, double z) {
     for (final water in _waters) {
       water.setKeyLightPosition(x, y, z);
+    }
+    for (final flow in _flows) {
+      flow.setKeyLightPosition(x, y, z);
     }
   }
 

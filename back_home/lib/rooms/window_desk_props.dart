@@ -44,7 +44,7 @@ WindowDeskProps buildWindowDeskProps() {
   );
   root.add(
     _laptop()
-      ..position.setValues(2.62, 0, 0.04)
+      ..position.setValues(2.62, 0, 0.28)
       ..rotation.y = -0.1,
   );
   root.add(_mug()..position.setValues(3.18, 0, 0.2));
@@ -834,7 +834,7 @@ three.Group _laptop() {
   // Lid, hinged at the back edge and leaned back.
   final lid = three.Group()
     ..position.setValues(0, t, -d / 2 + 0.008)
-    ..rotation.x = -0.32;
+    ..rotation.x = -0.24;
   final lidShell = _PropBuilder();
   final screen = _PropBuilder(unlit: true);
   const lh = 0.42, lt = 0.014;
