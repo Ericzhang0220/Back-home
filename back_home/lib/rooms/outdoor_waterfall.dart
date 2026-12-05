@@ -366,8 +366,11 @@ class _WaterfallScene extends OutdoorScene {
           along = -(1 - a) * 7;
         } else {
           k = (s - curtainStart) / (1 - curtainStart);
-          v = throwAt(u, k) - layer.offset * _smoothstep(0, 0.3, k);
-          y = top - drop * math.pow(k, 1.15);
+          // The last stretch bellies out as the water meets the pool, and
+          // runs on below the surface so no edge shows where they meet.
+          final splay = math.pow(_smoothstep(0.82, 1, k), 2) * 0.9;
+          v = throwAt(u, k) - layer.offset * _smoothstep(0, 0.3, k) - splay;
+          y = top - (drop + 0.35) * math.pow(k, 1.15);
           along = _FlowMesh.fallAlong(drop * math.pow(k, 1.15));
         }
         final edge = math.min(t, 1 - t);
@@ -388,48 +391,84 @@ class _WaterfallScene extends OutdoorScene {
               : layer.opacity,
           foamBias: s < curtainStart
               ? 0.0
-              : 0.08 + 0.35 * _smoothstep(0.75, 1, k) + (veil ? 0.1 : 0),
+              : 0.08 + 0.7 * _smoothstep(0.7, 0.95, k) + (veil ? 0.1 : 0),
           edge: _smoothstep(0, veil ? 0.3 : 0.1, edge) * (veil ? 0.7 : 1),
         );
       });
     }
 
-    // Plunge zone: churning white water boiling out from the foot. Its flow
-    // runs outward but its pattern is laid in arc length, so the streaks
-    // don't pinch together at the centre.
+    double baseV(double u) => throwAt(u, 1) - 0.9;
+
+    // Churn spreading over the pool beyond the boil: streaks laid round the
+    // foot in arc length, broken up so they don't read as rings.
     falls.ribbon(14, 40, (s, t) {
-      final r = 0.12 + s * 0.88;
+      final r = 0.3 + s * 0.7;
       final a = t * math.pi;
-      final u = footU + math.cos(a) * (width / 2 + 2.5) * r;
-      final v = footV - math.sin(a) * 4.5 * r;
+      final u = footU + math.cos(a) * (width / 2 + 3) * r;
+      final v = footV - math.sin(a) * 5.5 * r;
       return (
         x: _worldX(u),
-        y: _water + 0.05,
+        y: _water + 0.04,
         z: _worldZ(v),
-        along: r * 2.5,
-        across: a * (width / 2 + 2.5) * 0.7 + r * 3,
+        along: r * 7 + _fbm(u * 0.4, v * 0.4) * 3,
+        across: a * (width / 2 + 3) * 1.3 + r * 5,
         base: const _Rgb.hex(0xBFDCDA),
-        opacity: 0.95 * (1 - _smoothstep(0.5, 1, r)),
-        foamBias: 0.85 * (1 - _smoothstep(0.3, 0.9, r)),
-        edge: 1 - _smoothstep(0.45, 1, r),
+        opacity: 0.85 * (1 - _smoothstep(0.55, 1, r)),
+        foamBias: 0.45 * (1 - _smoothstep(0.35, 0.9, r)),
+        edge: 1 - _smoothstep(0.4, 1, r),
       );
     });
 
-    // Spray: a low, ragged billow rolling out from the base of the curtain.
-    falls.ribbon(16, 40, (s, t) {
-      final u = _fallLeft - 1 + t * (width + 2);
-      final v = footV + 0.4 - s * 3.6;
+    // Where the curtain strikes the pool it is buried in a boil: a low,
+    // ragged mound of white water heaped against its foot, highest where the
+    // water lands and slumping out across the pool. It starts behind the
+    // curtain's base, so the two never meet at a line.
+    falls.ribbon(18, 64, (s, t) {
+      final u = _fallLeft - 1.6 + t * (width + 3.2);
+      // Heaped highest where the water lands, in lumps along the foot.
+      final heap =
+          1.1 +
+          _fbm(u * 0.45 + 3, 8.0) * 1.2 +
+          (_valueNoise(u * 1.1 + 5, s * 3 + 2) - 0.5) * 0.6 * (1 - s);
+      final reach = 3.2 + _fbm(u * 0.3 + 9, 2.0) * 2.4;
+      final out = math.pow(s, 1.25) * reach;
+      final v = baseV(u) + 0.6 - out;
+      final rise = math.pow(1 - _smoothstep(0, 1, s), 1.7);
+      final edge = math.min(t, 1 - t);
+      return (
+        x: _worldX(u),
+        y: _water + 0.03 + heap * rise,
+        z: _worldZ(v),
+        along: out * 1.6,
+        across: u * 1.9 + 51,
+        base: const _Rgb.hex(0xE2EEEE),
+        opacity: 1.0 - _smoothstep(0.55, 1, s),
+        foamBias: 0.6 - 0.3 * s,
+        // Torn along its crest as well as its sides and outer rim, so it
+        // reads as tumbling foam rather than a solid heap.
+        edge:
+            _smoothstep(0, 0.12, edge) *
+            _smoothstep(0.0, 0.3, s) *
+            (1 - _smoothstep(0.5, 1, s)),
+      );
+    });
+
+    // Spray: a thin, torn veil thrown up and out from the foot, densest low
+    // down, so the lowest metres of the curtain are seen through it.
+    falls.ribbon(16, 48, (s, t) {
+      final u = _fallLeft - 1.2 + t * (width + 2.4);
+      final lean = 0.6 + s * 2.6;
       final edge = math.min(t, 1 - t) * 5;
       return (
         x: _worldX(u),
-        y: _water + 0.15 + 2.6 * math.pow(1 - s, 1.6),
-        z: _worldZ(v),
-        along: s * 4,
-        across: u * 1.7 + 11,
+        y: _water + 0.3 + s * 4.5,
+        z: _worldZ(baseV(u) - lean),
+        along: s * 5,
+        across: u * 1.4 + 11,
         base: const _Rgb.hex(0xE4EFEF),
-        opacity: 0.6 * math.pow(math.sin(math.pi * s), 0.8),
-        foamBias: 0.75,
-        edge: math.min(edge, 1.0) * (1 - s * 0.6),
+        opacity: 0.75 * math.pow(1 - s, 1.2),
+        foamBias: 0.9,
+        edge: math.min(edge, 1.0) * (1 - s * 0.8),
       );
     });
 
@@ -517,7 +556,7 @@ class _WaterfallScene extends OutdoorScene {
 
   // --- Mist ------------------------------------------------------------------
 
-  static const _mistCount = 14;
+  static const _mistCount = 22;
 
   /// A soft round puff: white, its alpha falling off smoothly from the middle
   /// with a little breakup so overlapping puffs don't read as discs.
@@ -575,9 +614,9 @@ class _WaterfallScene extends OutdoorScene {
         i < _mistCount - 3
             ? (
                 u: _fallLeft + random.nextDouble() * (_fallRight - _fallLeft),
-                v: _lipV - 2.0 - random.nextDouble() * 2.5,
+                v: _lipV - 1.8 - random.nextDouble() * 2.5,
                 y: _water + 0.3,
-                size: 3.2 + random.nextDouble() * 2.4,
+                size: 3.0 + random.nextDouble() * 3.0,
               )
             : (
                 u: _lipU + 5.5 + random.nextDouble() * 2,
@@ -642,25 +681,23 @@ class _WaterfallScene extends OutdoorScene {
   void _buildRocks(_LitMesh solids) {
     final random = math.Random(0x80C5);
     final unit = _unitIcosahedron(2);
-    for (var i = 0; i < 110; i += 1) {
-      final u = (random.nextDouble() - 0.5) * 26;
+    // Gathered under the left-hand wall, where they've fallen from it, and
+    // thinning out toward the middle of the pool, which stays open.
+    for (var i = 0; i < 90; i += 1) {
       final v = 7 + random.nextDouble() * (_lipV - 9);
-      if (_cliff(u, v) > 0.4 || height(u, v) < _water - 1.6) {
+      var foot = -2.0;
+      while (foot > -24 && _cliff(foot, v) < 0.15) {
+        foot -= 0.25;
+      }
+      final out = math.pow(random.nextDouble(), 1.7) * 7.5;
+      final u = foot + 0.4 + out;
+      if (u > -3.5 || _cliff(u, v) > 0.4 || height(u, v) < _water - 1.6) {
         continue;
       }
-      // Keep the spill over the sill clear, and the view of it from the
-      // window; boulders may flank it.
-      if (u > _lipU - 3 && (v - _outV).abs() < 3.8) {
-        continue;
-      }
-      if (u > 2 && (math.atan2(u, v) - math.atan2(_lipU, _outV)).abs() < 0.24) {
-        continue;
-      }
-      // Water-worn stones mid-stream, larger blocks fallen by the banks;
-      // each sits in a little scatter of smaller ones.
-      final bank = _smoothstep(4, 10, u.abs());
+      // Larger, blockier stones hard under the wall, smaller ones further out.
+      final bank = 1 - _smoothstep(0.5, 6, out);
       final size =
-          0.22 + math.pow(random.nextDouble(), 1.8) * (0.4 + bank * 0.75);
+          0.22 + math.pow(random.nextDouble(), 1.8) * (0.35 + bank * 0.8);
       final colour = _Rgb.lerp(
         const _Rgb.hex(0x7A7064),
         const _Rgb.hex(0x56504A),
