@@ -29,6 +29,7 @@ import 'widgets/bottom_navigation_reveal.dart';
 import 'widgets/swipe_back_page_route.dart';
 import 'keyboard/keyboard_host.dart';
 import 'keyboard/keyboard_store.dart';
+import 'moderation/moderation.dart';
 
 class BackHomeApp extends StatefulWidget {
   const BackHomeApp({super.key});
@@ -85,6 +86,7 @@ class _BackHomeAppState extends State<BackHomeApp> {
     if (_keyboardAccount == uid) return;
     _keyboardAccount = uid;
     unawaited(_keyboards.loadForAccount(uid));
+    unawaited(ModerationStore.instance.loadForAccount(uid));
   }
 
   Future<void> _initializeControllers() async {

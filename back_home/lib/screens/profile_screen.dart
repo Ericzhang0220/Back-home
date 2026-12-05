@@ -847,12 +847,13 @@ class _ProfileSettingsScreen extends StatelessWidget {
                       onTap: () => _confirmSignOut(context),
                     ),
                     const SizedBox(height: 12),
-                    const _SettingsAction(
+                    _SettingsAction(
                       icon: Icons.delete_outline_rounded,
                       title: 'Delete account',
                       detail:
                           'Permanently remove profile data and room progress.',
                       destructive: true,
+                      onTap: () => _confirmDeleteAccount(context),
                     ),
                   ],
                 ),
@@ -884,6 +885,51 @@ class _ProfileSettingsScreen extends StatelessWidget {
             );
           }),
     );
+  }
+
+  Future<void> _confirmDeleteAccount(BuildContext context) async {
+    final didConfirm = await showDialog<bool>(
+      context: context,
+      builder: (_) => const _DeleteAccountDialog(),
+    );
+    if (didConfirm != true || !context.mounted) {
+      return;
+    }
+
+    final navigator = Navigator.of(context);
+    // showDialog uses the root navigator, which may differ from the one
+    // Settings was pushed on.
+    final rootNavigator = Navigator.of(context, rootNavigator: true);
+    final messenger = ScaffoldMessenger.of(context);
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const AlertDialog(
+        content: Row(
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(width: 20),
+            Expanded(child: Text('Deleting your account…')),
+          ],
+        ),
+      ),
+    );
+    try {
+      await authController.deleteAccount(
+        beforeSignOut: () {
+          rootNavigator.popUntil((route) => route.isFirst);
+          if (navigator != rootNavigator && navigator.mounted) {
+            navigator.popUntil((route) => route.isFirst);
+          }
+        },
+      );
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Your account has been deleted.')),
+      );
+    } on AuthFlowException catch (error) {
+      rootNavigator.pop();
+      messenger.showSnackBar(SnackBar(content: Text(error.message)));
+    }
   }
 
   Future<void> _confirmSignOut(BuildContext context) async {
@@ -1230,6 +1276,67 @@ class _SettingsAction extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _DeleteAccountDialog extends StatefulWidget {
+  const _DeleteAccountDialog();
+
+  @override
+  State<_DeleteAccountDialog> createState() => _DeleteAccountDialogState();
+}
+
+class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
+  final TextEditingController _confirm = TextEditingController();
+
+  @override
+  void dispose() {
+    _confirm.dispose();
+    super.dispose();
+  }
+
+  bool get _ready => _confirm.text.trim().toUpperCase() == 'DELETE';
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Delete your account?'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'This permanently deletes your profile, room and furniture, '
+            'mood journal, AI companions and chats, messages, and Hall '
+            'posts and comments. This cannot be undone.',
+          ),
+          const SizedBox(height: 16),
+          const Text('Type DELETE to confirm.'),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _confirm,
+            autofocus: true,
+            autocorrect: false,
+            textCapitalization: TextCapitalization.characters,
+            onChanged: (_) => setState(() {}),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: Colors.redAccent,
+            foregroundColor: Colors.white,
+          ),
+          onPressed: _ready ? () => Navigator.of(context).pop(true) : null,
+          child: const Text('Delete forever'),
+        ),
+      ],
     );
   }
 }

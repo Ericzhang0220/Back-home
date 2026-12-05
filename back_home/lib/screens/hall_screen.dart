@@ -3,6 +3,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
 import '../auth/app_auth_controller.dart';
+import '../moderation/moderation.dart';
 import '../notifications/notifications_repository.dart';
 import '../profile/hall_profile_navigation.dart';
 import '../widgets/app_ui.dart';
@@ -109,78 +110,102 @@ class _HallScreenState extends State<HallScreen> {
               physics: const AlwaysScrollableScrollPhysics(),
               children: [
                 const SizedBox(height: 20),
-                StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                  stream: _postsRef
-                      .orderBy('createdAt', descending: true)
-                      .snapshots(),
-                  builder: (context, snapshot) {
-                    if (snapshot.hasError) {
-                      return _MessageCard(
-                        title: 'Could not load the Hall.',
-                        body:
-                            'Check your connection and pull down to try again.',
-                      );
-                    }
+                ListenableBuilder(
+                  listenable: ModerationStore.instance,
+                  builder: (context, _) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                    stream: _postsRef
+                        .orderBy('createdAt', descending: true)
+                        .snapshots(),
+                    builder: (context, snapshot) {
+                      if (snapshot.hasError) {
+                        return _MessageCard(
+                          title: 'Could not load the Hall.',
+                          body:
+                              'Check your connection and pull down to try again.',
+                        );
+                      }
 
-                    if (snapshot.connectionState == ConnectionState.waiting &&
-                        !snapshot.hasData) {
-                      return const Padding(
-                        padding: EdgeInsets.only(top: 24),
-                        child: Center(child: CircularProgressIndicator()),
-                      );
-                    }
+                      if (snapshot.connectionState == ConnectionState.waiting &&
+                          !snapshot.hasData) {
+                        return const Padding(
+                          padding: EdgeInsets.only(top: 24),
+                          child: Center(child: CircularProgressIndicator()),
+                        );
+                      }
 
-                    final visibleDocs = (snapshot.data?.docs ?? const []).where(
-                      (doc) {
+                      final visibleDocs = (snapshot.data?.docs ?? const []).where((
+                        doc,
+                      ) {
                         final status = doc.data()['moderationStatus'];
                         // Existing seed/legacy posts have no moderation field.
                         // Every newly submitted poster must be explicitly
                         // approved by the server before it appears here.
+                        if (ModerationStore.instance.isBlocked(
+                          doc.data()['authorUid'] as String?,
+                        )) {
+                          return false;
+                        }
                         return status == null || status == 'approved';
-                      },
-                    );
-                    final allPosts = visibleDocs
-                        .map(
-                          (doc) =>
-                              HallPost.fromDoc(doc, currentUid: currentUid),
-                        )
-                        .toList(growable: false);
-                    final posts = _filterPosts(allPosts);
+                      });
+                      final allPosts = visibleDocs
+                          .map(
+                            (doc) =>
+                                HallPost.fromDoc(doc, currentUid: currentUid),
+                          )
+                          .toList(growable: false);
+                      final posts = _filterPosts(allPosts);
 
-                    if (posts.isEmpty) {
-                      return _MessageCard(
-                        title: _searchQuery.isEmpty
-                            ? 'No posts in the Hall yet.'
-                            : 'No posts match that search yet.',
-                        body: _searchQuery.isEmpty
-                            ? 'Tap the pencil to share the first one.'
-                            : 'Try a different word or create the first post for that mood.',
-                      );
-                    }
+                      if (posts.isEmpty) {
+                        return _MessageCard(
+                          title: _searchQuery.isEmpty
+                              ? 'No posts in the Hall yet.'
+                              : 'No posts match that search yet.',
+                          body: _searchQuery.isEmpty
+                              ? 'Tap the pencil to share the first one.'
+                              : 'Try a different word or create the first post for that mood.',
+                        );
+                      }
 
-                    return Column(
-                      children: [
-                        for (var index = 0; index < posts.length; index++) ...[
-                          StaggeredFadeIn(
-                            key: ValueKey(_postAnimationKey(posts[index])),
-                            delay: _postFadeDelay(index),
-                            child: HallPostCard(
-                              post: posts[index],
-                              onLikeTap: () => _toggleLike(posts[index]),
-                              onCommentTap: () => _openPostThread(posts[index]),
-                              onAuthorTap: () => _openUserProfile(posts[index]),
-                              onEdit: posts[index].canEdit
-                                  ? () => _openCreatePost(
-                                      existingPost: posts[index],
-                                    )
-                                  : null,
+                      return Column(
+                        children: [
+                          for (
+                            var index = 0;
+                            index < posts.length;
+                            index++
+                          ) ...[
+                            StaggeredFadeIn(
+                              key: ValueKey(_postAnimationKey(posts[index])),
+                              delay: _postFadeDelay(index),
+                              child: HallPostCard(
+                                post: posts[index],
+                                onLikeTap: () => _toggleLike(posts[index]),
+                                onCommentTap: () =>
+                                    _openPostThread(posts[index]),
+                                onAuthorTap: () =>
+                                    _openUserProfile(posts[index]),
+                                onEdit: posts[index].canEdit
+                                    ? () => _openCreatePost(
+                                        existingPost: posts[index],
+                                      )
+                                    : null,
+                                onMore: posts[index].canEdit
+                                    ? null
+                                    : () => showModerationSheet(
+                                        context,
+                                        target: ReportTarget.post,
+                                        targetId: posts[index].id ?? '',
+                                        authorName: posts[index].author,
+                                        authorUid: posts[index].authorUid,
+                                        excerpt: posts[index].message,
+                                      ),
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 12),
+                            const SizedBox(height: 12),
+                          ],
                         ],
-                      ],
-                    );
-                  },
+                      );
+                    },
+                  ),
                 ),
               ],
             ),

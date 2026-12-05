@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../moderation/moderation.dart';
 import '../screens/hall_post.dart';
 import 'app_ui.dart';
 import 'profile_avatar.dart';
@@ -12,6 +13,7 @@ class HallPostCard extends StatelessWidget {
     this.onCommentTap,
     this.onEdit,
     this.onAuthorTap,
+    this.onMore,
     this.embedded = false,
   });
 
@@ -20,6 +22,9 @@ class HallPostCard extends StatelessWidget {
   final VoidCallback? onCommentTap;
   final VoidCallback? onEdit;
   final VoidCallback? onAuthorTap;
+
+  /// Opens Report / Block for someone else's post.
+  final VoidCallback? onMore;
   final bool embedded;
 
   @override
@@ -74,6 +79,10 @@ class HallPostCard extends StatelessWidget {
                     label: _commentsLabel(post.comments),
                     onTap: onCommentTap,
                   ),
+                  if (onMore != null) ...[
+                    const SizedBox(width: 4),
+                    ModerationMoreButton(onPressed: onMore!),
+                  ],
                 ],
               ),
             ],
@@ -86,11 +95,7 @@ class HallPostCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  TopicChip(
-                    label: post.topic,
-                    icon: Icons.circle,
-                    iconSize: 6,
-                  ),
+                  TopicChip(label: post.topic, icon: Icons.circle, iconSize: 6),
                   Text(
                     post.relativeTime,
                     textAlign: TextAlign.end,

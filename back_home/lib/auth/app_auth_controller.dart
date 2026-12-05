@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:crypto/crypto.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
@@ -395,6 +396,59 @@ class AppAuthController extends ChangeNotifier {
       clearCreateEmailFlowPreference();
       await _clearPendingEmailPasswordSetup();
       notifyListeners();
+    } catch (error) {
+      throw _mapError(error);
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  /// Permanently deletes this account and everything it owns, server-side,
+  /// then signs out. Apple sign-in accounts also have their Apple token
+  /// revoked, as App Store Review Guideline 5.1.1(v) requires.
+  /// Deletes the account on the server, then signs out. [beforeSignOut] runs
+  /// once the server is done, so callers can close dialogs and routes before
+  /// the signed-out tree replaces them.
+  Future<void> deleteAccount({void Function()? beforeSignOut}) async {
+    final auth = _auth;
+    final user = auth?.currentUser;
+    if (auth == null || user == null) {
+      throw const AuthFlowException('Sign in again before deleting.');
+    }
+    _setBusy(true);
+    try {
+      final usesApple = user.providerData.any(
+        (info) => info.providerId == 'apple.com',
+      );
+      if (usesApple && supportsAppleSignIn) {
+        final credential = await SignInWithApple.getAppleIDCredential(
+          scopes: const [],
+        );
+        await auth.revokeTokenWithAuthorizationCode(
+          credential.authorizationCode,
+        );
+      }
+      await FirebaseFunctions.instance
+          .httpsCallable(
+            'deleteAccount',
+            options: HttpsCallableOptions(timeout: const Duration(minutes: 5)),
+          )
+          .call<void>();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('$_localProfilePhotoPathPrefix${user.uid}');
+      _localProfilePhotoPath = null;
+      beforeSignOut?.call();
+      await auth.signOut();
+      _verificationId = null;
+      _forceResendingToken = null;
+      _lastPhoneNumber = null;
+      clearCreateEmailFlowPreference();
+      await _clearPendingEmailPasswordSetup();
+      notifyListeners();
+    } on FirebaseFunctionsException catch (error) {
+      throw AuthFlowException(
+        error.message ?? 'Could not delete the account. Please try again.',
+      );
     } catch (error) {
       throw _mapError(error);
     } finally {

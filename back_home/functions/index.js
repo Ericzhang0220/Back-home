@@ -643,3 +643,119 @@ const furnitureShop = createFurnitureShop({ db, FieldValue, HttpsError });
 const furnitureOptions = { region: "us-central1", timeoutSeconds: 30, maxInstances: 3 };
 exports.recordFurniturePurchase = onCall(furnitureOptions, furnitureShop.record);
 exports.furniturePopularity = onCall(furnitureOptions, furnitureShop.popularity);
+
+// ---------------------------------------------------------------------------
+// Safety: user reports and blocks (App Store Guideline 1.2).
+//
+// Reports land in the server-only `reports` collection (clients have no rule
+// granting access to it) for the team to review within 24 hours.
+const REPORT_TARGETS = new Set(["post", "comment", "user", "chat"]);
+const DAILY_REPORT_LIMIT = 100;
+
+exports.reportContent = onCall(
+  { region: "us-central1", timeoutSeconds: 30, maxInstances: 5 },
+  async (request) => {
+    const uid = requireAuth(request);
+    const data = request.data || {};
+    const targetType = readString(data.targetType, 16);
+    if (!REPORT_TARGETS.has(targetType)) {
+      throw new HttpsError("invalid-argument", "Unknown report target.");
+    }
+    const targetId = readString(data.targetId, 300);
+    if (!targetId) {
+      throw new HttpsError("invalid-argument", "Missing report target.");
+    }
+    const day = new Date().toISOString().slice(0, 10);
+    const counterRef = db.doc(`users/${uid}/private/reports_${day}`);
+    const reportRef = db.collection("reports").doc();
+    await db.runTransaction(async (tx) => {
+      const counter = await tx.get(counterRef);
+      const count = counter.exists ? counter.get("count") || 0 : 0;
+      if (count >= DAILY_REPORT_LIMIT) {
+        throw new HttpsError("resource-exhausted", "Too many reports today.");
+      }
+      tx.set(counterRef, { count: count + 1 }, { merge: true });
+      tx.set(reportRef, {
+        reporterUid: uid,
+        targetType,
+        targetId,
+        targetUid: readString(data.targetUid, 128) || null,
+        reason: readString(data.reason, 120) || "Unspecified",
+        excerpt: readString(data.excerpt, 500) || null,
+        blocked: data.blocked === true,
+        status: "open",
+        createdAt: FieldValue.serverTimestamp(),
+      });
+    });
+    logger.warn("Content reported", { reportId: reportRef.id, targetType, targetId });
+    return { reportId: reportRef.id };
+  },
+);
+
+// ---------------------------------------------------------------------------
+// Account deletion (App Store Guideline 5.1.1(v)).
+//
+// Removes everything the account owns: its user document and every
+// subcollection, its Hall posts and comments, its direct chats, published AI
+// characters, uploaded images, and finally the Firebase Auth user itself.
+exports.deleteAccount = onCall(
+  { region: "us-central1", timeoutSeconds: 300, memory: "512MiB", maxInstances: 5 },
+  async (request) => {
+    const uid = requireAuth(request);
+    const { getAuth } = require("firebase-admin/auth");
+    const { getStorage } = require("firebase-admin/storage");
+
+    const posts = await db.collection("posts").get();
+    for (const doc of posts.docs) {
+      const data = doc.data();
+      if (data.authorUid === uid) {
+        await db.recursiveDelete(doc.ref);
+        continue;
+      }
+      const thread = Array.isArray(data.thread) ? data.thread : [];
+      const keptThread = thread
+        .filter((comment) => !comment || comment.authorUid !== uid)
+        .map((comment) => {
+          if (!comment || !Array.isArray(comment.likedBy)) return comment;
+          const likedBy = comment.likedBy.filter((id) => id !== uid);
+          return { ...comment, likedBy, likes: likedBy.length };
+        });
+      const likedBy = Array.isArray(data.likedBy) ? data.likedBy : [];
+      const keptLikedBy = likedBy.filter((id) => id !== uid);
+      if (keptThread.length !== thread.length || keptLikedBy.length !== likedBy.length ||
+          JSON.stringify(keptThread) !== JSON.stringify(thread)) {
+        await doc.ref.update({
+          thread: keptThread,
+          likedBy: keptLikedBy,
+          likes: keptLikedBy.length,
+        });
+      }
+    }
+
+    const chats = await db.collection("chats")
+      .where("participantUids", "array-contains", uid).get();
+    for (const doc of chats.docs) {
+      await db.recursiveDelete(doc.ref);
+    }
+
+    const characters = await db.collection("publicAiCharacters")
+      .where("authorUid", "==", uid).get();
+    for (const doc of characters.docs) {
+      await doc.ref.delete();
+    }
+
+    await db.recursiveDelete(db.doc(`users/${uid}`));
+
+    try {
+      const bucket = getStorage().bucket();
+      await bucket.deleteFiles({ prefix: `ai_avatars/${uid}/` });
+      await bucket.deleteFiles({ prefix: `profile_images/${uid}/` });
+    } catch (error) {
+      logger.error("Storage cleanup failed during account deletion", { uid, error: `${error}` });
+    }
+
+    await getAuth().deleteUser(uid);
+    logger.info("Account deleted", { uid });
+    return { deleted: true };
+  },
+);

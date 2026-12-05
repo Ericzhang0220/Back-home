@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import '../moderation/moderation.dart';
 import '../mood/mood_repository.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/profile_avatar.dart';
@@ -83,6 +84,18 @@ class _HallUserProfileView extends StatelessWidget {
               title: '',
               subtitle: '',
               leading: BackButton(onPressed: () => Navigator.of(context).pop()),
+              trailing: uid == null
+                  ? null
+                  : ModerationMoreButton(
+                      size: 26,
+                      onPressed: () => showModerationSheet(
+                        context,
+                        target: ReportTarget.user,
+                        targetId: uid!,
+                        authorName: displayName,
+                        authorUid: uid,
+                      ),
+                    ),
               children: [
                 Center(
                   child: ProfileAvatar(

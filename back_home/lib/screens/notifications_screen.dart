@@ -622,15 +622,9 @@ class _FriendRequestCardState extends State<_FriendRequestCard> {
           .snapshots(),
       builder: (context, snapshot) {
         final data = snapshot.data?.data();
-        final name =
-            _stringValue(data?['displayName']) ??
-            _stringValue(data?['email']) ??
-            _stringValue(data?['phoneNumber']) ??
-            'Back Home user';
-        final handle =
-            _stringValue(data?['email']) ??
-            _stringValue(data?['phoneNumber']) ??
-            '@${widget.requesterUid.substring(0, 6)}';
+        // Other people's email and phone number are never shown.
+        final name = _stringValue(data?['displayName']) ?? 'Back Home user';
+        final handle = '@${widget.requesterUid.substring(0, 6)}';
 
         return SoftCard(
           padding: const EdgeInsets.all(18),

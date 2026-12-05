@@ -367,14 +367,12 @@ class _FlowMesh {
 
 // --- Additive glow -------------------------------------------------------------
 
-/// Light that adds onto whatever is behind it: neon reflections on water and
-/// sunbeams. Colours are emitted in linear space; black emits nothing, so a
-/// beam can fade out along its own vertices.
+/// Light that adds onto whatever is behind it, such as neon reflections.
+/// Colours are emitted in linear space; black emits nothing.
 class _GlowMesh {
   final _positions = <double>[];
   final _colors = <double>[];
   three.MeshBasicMaterial? _material;
-  three.Float32BufferAttribute? _positionAttribute;
 
   int get count => _positions.length ~/ 3;
 
@@ -461,7 +459,6 @@ class _GlowMesh {
 
   three.Mesh createMesh() {
     final positions = three.Float32BufferAttribute.fromList(_positions, 3);
-    _positionAttribute = positions;
     final geometry = three.BufferGeometry()
       ..setAttributeFromString('position', positions)
       ..setAttributeFromString(
@@ -490,16 +487,6 @@ class _GlowMesh {
     }
     material.opacity = value.clamp(0.0, 1.0);
     material.visible = value > 0.005;
-  }
-
-  /// Replaces every position in place (same vertex count).
-  void setPositions(List<double> positions) {
-    final attribute = _positionAttribute;
-    if (attribute == null) {
-      return;
-    }
-    attribute.array.toDartList().setAll(0, positions);
-    attribute.needsUpdate = true;
   }
 }
 

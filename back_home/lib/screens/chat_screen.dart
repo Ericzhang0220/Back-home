@@ -31,6 +31,7 @@ import '../widgets/visible_chat_read_receipt.dart';
 import '../widgets/character_portrait.dart';
 import '../widgets/chat_background.dart';
 import '../widgets/profile_avatar.dart';
+import '../moderation/moderation.dart';
 import '../keyboard/keyboard_host.dart';
 import 'inventory_screen.dart';
 
@@ -236,8 +237,13 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    ModerationStore.instance.addListener(_onModerationChanged);
     _syncRepository();
     widget.authController.addListener(_syncRepository);
+  }
+
+  void _onModerationChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -251,6 +257,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _messageController.dispose();
     _aiDiscoveryDrafts.dispose();
     _humanDiscoveryDrafts.dispose();
+    ModerationStore.instance.removeListener(_onModerationChanged);
     super.dispose();
   }
 
@@ -1706,6 +1713,7 @@ class _DiscoveryPortrait extends StatelessWidget {
     required this.isBusy,
     required this.onToggleFriend,
     required this.onSendMessage,
+    this.onMore,
     this.subtitle,
     this.bio,
     this.portraitAsset,
@@ -1735,6 +1743,9 @@ class _DiscoveryPortrait extends StatelessWidget {
   final bool isBusy;
   final VoidCallback onToggleFriend;
   final VoidCallback onSendMessage;
+
+  /// Report / block menu, shown for real people only.
+  final VoidCallback? onMore;
   final bool isInteractive;
   final ChatInboxController? inbox;
   final String? readKey;
@@ -1798,6 +1809,25 @@ class _DiscoveryPortrait extends StatelessWidget {
               ),
             ),
           ),
+          if (onMore != null)
+            Positioned(
+              top: 76,
+              right: 18,
+              child: DiscoveryControlVisibility(
+                child: Material(
+                  color: Colors.white.withValues(alpha: 0.9),
+                  borderRadius: BorderRadius.circular(24),
+                  child: IconButton(
+                    tooltip: 'Report or block',
+                    onPressed: onMore,
+                    icon: const Icon(
+                      Icons.more_horiz_rounded,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           KeyboardTarget(
             isAi: isAiKeyboard,
             artworkAsset: portraitAsset,
@@ -2214,7 +2244,11 @@ class _HumanDiscoveryPageState extends State<_HumanDiscoveryPage> {
             }
             final contacts =
                 usersSnapshot.data?.docs
-                    .where((doc) => doc.id != widget.currentUid)
+                    .where(
+                      (doc) =>
+                          doc.id != widget.currentUid &&
+                          !ModerationStore.instance.isBlocked(doc.id),
+                    )
                     .map(_HumanContact.fromUserDoc)
                     .toList() ??
                 const <_HumanContact>[];
@@ -2321,6 +2355,14 @@ class _HumanDiscoveryPageState extends State<_HumanDiscoveryPage> {
                     onToggleFriend: () =>
                         _toggleFriend(contact, isFriend: contactIsFriend),
                     onSendMessage: () => _sendMessage(contact),
+                    onMore: () => showModerationSheet(
+                      context,
+                      target: ReportTarget.user,
+                      targetId: contact.uid,
+                      authorName: contact.name,
+                      authorUid: contact.uid,
+                      excerpt: contact.bio,
+                    ),
                   );
                 },
               );
@@ -2393,7 +2435,11 @@ class _HumanContactsPage extends StatelessWidget {
                 final query = searchController.text.trim().toLowerCase();
                 final contacts =
                     usersSnapshot.data?.docs
-                        .where((doc) => doc.id != currentUid)
+                        .where(
+                          (doc) =>
+                              doc.id != currentUid &&
+                              !ModerationStore.instance.isBlocked(doc.id),
+                        )
                         .map(_HumanContact.fromUserDoc)
                         .map((contact) {
                           final preview = previews[contact.uid];
@@ -3760,6 +3806,20 @@ class _DirectChatScreenState extends State<_DirectChatScreen> {
     );
   }
 
+  Future<void> _openModerationSheet() async {
+    final peer = widget.peer;
+    await showModerationSheet(
+      context,
+      target: ReportTarget.chat,
+      targetId: _chatIdFor(widget.currentUid ?? '', peer.id),
+      authorName: peer.displayName,
+      authorUid: peer.id,
+    );
+    if (mounted && ModerationStore.instance.isBlocked(peer.id)) {
+      Navigator.of(context).maybePop();
+    }
+  }
+
   /// Ownership controls stay visible; profiles open by tapping the name.
   Widget _buildAppBarAction() {
     final repository = widget.repository;
@@ -3769,14 +3829,24 @@ class _DirectChatScreenState extends State<_DirectChatScreen> {
       if (humanFriends == null) {
         return const SizedBox.shrink();
       }
-      return StreamBuilder<bool>(
-        stream: _humanFriendStream,
-        builder: (context, snapshot) {
-          return _buildHeartButton(
-            isFriend: snapshot.data ?? false,
-            friendsLabel: 'your people',
-          );
-        },
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          StreamBuilder<bool>(
+            stream: _humanFriendStream,
+            builder: (context, snapshot) {
+              return _buildHeartButton(
+                isFriend: snapshot.data ?? false,
+                friendsLabel: 'your people',
+              );
+            },
+          ),
+          IconButton(
+            tooltip: 'Report or block',
+            onPressed: _openModerationSheet,
+            icon: const Icon(Icons.more_horiz_rounded),
+          ),
+        ],
       );
     }
 
@@ -4862,12 +4932,12 @@ class _HumanContact {
   ) {
     final data = doc.data();
     final displayName = _readString(data['displayName']);
-    final email = _readString(data['email']);
-    final phone = _readString(data['phoneNumber']);
     final photoUrl = _readString(data['photoUrl']);
     final bio = _readString(data['bio']);
-    final name = displayName ?? email ?? phone ?? 'Back Home user';
-    final handle = email ?? phone ?? '@${doc.id.substring(0, 6)}';
+    // Never show another person's email or phone number: the public handle
+    // is the hashed Back Home ID.
+    final name = displayName ?? 'Back Home user';
+    final handle = '@${_publicUserIdForUid(doc.id)}';
 
     return _HumanContact(
       uid: doc.id,

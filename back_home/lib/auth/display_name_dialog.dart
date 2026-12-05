@@ -86,7 +86,9 @@ class _DisplayNameDialogState extends State<_DisplayNameDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(widget.isWelcome ? 'What should we call you?' : 'Display name'),
+      title: Text(
+        widget.isWelcome ? 'What should we call you?' : 'Display name',
+      ),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,

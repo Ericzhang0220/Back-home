@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import '../moderation/moderation.dart';
 import '../notifications/notifications_repository.dart';
 import '../profile/hall_profile_navigation.dart';
 import '../widgets/app_ui.dart';
@@ -40,14 +41,20 @@ class _HallPostThreadScreenState extends State<HallPostThreadScreen> {
   @override
   void initState() {
     super.initState();
+    ModerationStore.instance.addListener(_onModerationChanged);
     _post = widget.post;
     _commentController = TextEditingController();
     _commentFocusNode = FocusNode();
     _threadScrollController = ScrollController();
   }
 
+  void _onModerationChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    ModerationStore.instance.removeListener(_onModerationChanged);
     _commentController.dispose();
     _commentFocusNode.dispose();
     _threadScrollController.dispose();
@@ -92,6 +99,16 @@ class _HallPostThreadScreenState extends State<HallPostThreadScreen> {
                       child: _ThreadHeader(
                         post: _post,
                         onBack: _close,
+                        onMore: _post.canEdit
+                            ? null
+                            : () => showModerationSheet(
+                                context,
+                                target: ReportTarget.post,
+                                targetId: _post.id ?? '',
+                                authorName: _post.author,
+                                authorUid: _post.authorUid,
+                                excerpt: _post.message,
+                              ),
                         onAuthorTap: () => _openUserProfile(
                           displayName: _post.author,
                           uid: _post.authorUid,
@@ -136,33 +153,55 @@ class _HallPostThreadScreenState extends State<HallPostThreadScreen> {
                                   _EmptyThread(onReplyTap: _focusComposer)
                                 else
                                   Column(
-                                    children: List.generate(
-                                      _post.thread.length,
-                                      (index) {
-                                        final comment = _post.thread[index];
-                                        return Padding(
-                                          padding: EdgeInsets.only(
-                                            bottom:
-                                                index == _post.thread.length - 1
-                                                ? 0
-                                                : 24,
-                                          ),
-                                          child: _CommentListItem(
-                                            comment: comment,
-                                            controller: _commentController,
-                                            onLikeTap: () =>
-                                                _toggleCommentLike(index),
-                                            onTap: _focusComposer,
-                                            onAuthorTap: () => _openUserProfile(
-                                              displayName: comment.author,
-                                              uid: comment.authorUid,
-                                              photoUrl: comment.authorPhotoUrl,
-                                              isMe: comment.isMe,
-                                            ),
-                                          ),
-                                        );
-                                      },
-                                    ),
+                                    children: List.generate(_post.thread.length, (
+                                      index,
+                                    ) {
+                                      final comment = _post.thread[index];
+                                      return Padding(
+                                        padding: EdgeInsets.only(
+                                          bottom:
+                                              index == _post.thread.length - 1
+                                              ? 0
+                                              : 24,
+                                        ),
+                                        child:
+                                            ModerationStore.instance.isBlocked(
+                                              comment.authorUid,
+                                            )
+                                            ? const _BlockedComment()
+                                            : _CommentListItem(
+                                                comment: comment,
+                                                onMore: comment.isMe
+                                                    ? null
+                                                    : () => showModerationSheet(
+                                                        context,
+                                                        target: ReportTarget
+                                                            .comment,
+                                                        targetId:
+                                                            '${_post.id}/${comment.id ?? index}',
+                                                        authorName:
+                                                            comment.author,
+                                                        authorUid:
+                                                            comment.authorUid,
+                                                        excerpt:
+                                                            comment.message,
+                                                      ),
+                                                controller: _commentController,
+                                                onLikeTap: () =>
+                                                    _toggleCommentLike(index),
+                                                onTap: _focusComposer,
+                                                onAuthorTap: () =>
+                                                    _openUserProfile(
+                                                      displayName:
+                                                          comment.author,
+                                                      uid: comment.authorUid,
+                                                      photoUrl: comment
+                                                          .authorPhotoUrl,
+                                                      isMe: comment.isMe,
+                                                    ),
+                                              ),
+                                      );
+                                    }),
                                   ),
                               ],
                             ),
@@ -467,11 +506,13 @@ class _ThreadHeader extends StatelessWidget {
     required this.post,
     required this.onBack,
     required this.onAuthorTap,
+    this.onMore,
   });
 
   final HallPost post;
   final VoidCallback onBack;
   final VoidCallback onAuthorTap;
+  final VoidCallback? onMore;
 
   @override
   Widget build(BuildContext context) {
@@ -519,6 +560,8 @@ class _ThreadHeader extends StatelessWidget {
             ),
           ),
           _CommentsBadge(count: post.comments),
+          if (onMore != null)
+            ModerationMoreButton(onPressed: onMore!, size: 24),
         ],
       ),
     );
@@ -682,8 +725,10 @@ class _CommentListItem extends StatelessWidget {
     required this.onAuthorTap,
     this.controller,
     this.onTap,
+    this.onMore,
   });
 
+  final VoidCallback? onMore;
   final HallComment comment;
   final VoidCallback onLikeTap;
   final VoidCallback onAuthorTap;
@@ -697,6 +742,7 @@ class _CommentListItem extends StatelessWidget {
     return Stack(
       children: [
         InkWell(
+          onLongPress: onMore,
           onTap: () {
             final textController = controller;
             if (textController != null) {
@@ -737,6 +783,8 @@ class _CommentListItem extends StatelessWidget {
                             comment.sentAt,
                             style: theme.textTheme.bodySmall,
                           ),
+                          if (onMore != null)
+                            ModerationMoreButton(onPressed: onMore!, size: 18),
                         ],
                       ),
                       const SizedBox(height: 6),
@@ -768,6 +816,29 @@ class _CommentListItem extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _BlockedComment extends StatelessWidget {
+  const _BlockedComment();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Row(
+        children: [
+          const Icon(Icons.block_rounded, size: 16, color: AppColors.muted),
+          const SizedBox(width: 8),
+          Text(
+            'Comment from a blocked user',
+            style: Theme.of(
+              context,
+            ).textTheme.bodyMedium?.copyWith(color: AppColors.muted),
+          ),
+        ],
+      ),
     );
   }
 }

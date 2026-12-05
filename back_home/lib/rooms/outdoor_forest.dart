@@ -9,9 +9,12 @@ class _ForestScene extends OutdoorScene {
 
   static const double _meadow = -3.2;
   static const double _riverLevel = -3.95;
+  static const double _beamFootWidth = 1.4;
+  static const double _beamTopWidth = 0.8;
 
-  final _GlowMesh _beams = _GlowMesh();
   final List<(double, double, double, double)> _beamSpots = [];
+  late final three.Float32BufferAttribute _beamPositions;
+  late final three.ShaderMaterial _beamMaterial;
   // Where the sun disc hangs in the sky; the shafts point back at it.
   (double, double, double)? _sunPosition;
   final List<_Bird> _birds = [];
@@ -268,6 +271,8 @@ class _ForestScene extends OutdoorScene {
   void _buildBeams() {
     // Shafts of light falling through gaps at the forest edge.
     final random = math.Random(0x5EA4);
+    final uvs = <double>[];
+    final indices = <int>[];
     for (var i = 0; i < 12; i += 1) {
       final side = i.isEven ? -1 : 1;
       final u = side * (5 + random.nextDouble() * 16);
@@ -278,17 +283,115 @@ class _ForestScene extends OutdoorScene {
         1.4 + random.nextDouble() * 2.2,
         11 + random.nextDouble() * 6,
       ));
-      // Two halves per beam, bright along the centre and dark at the
-      // edges and the top, so each shaft has soft sides. Placeholder
-      // positions; the beams are oriented on every relight.
-      const zero = (0.0, 0.0, 0.0);
-      const glow = _Rgb.hex(0xFFE2A0);
-      const dark = _Rgb(0, 0, 0);
-      _beams
-        ..quadColors(zero, zero, zero, zero, dark, glow, dark, dark)
-        ..quadColors(zero, zero, zero, zero, glow, dark, dark, dark);
+      final a = i * 4;
+      uvs.addAll(const [
+        -_beamFootWidth,
+        0,
+        _beamFootWidth,
+        0,
+        _beamTopWidth,
+        1,
+        -_beamTopWidth,
+        1,
+      ]);
+      indices.addAll([a, a + 1, a + 2, a, a + 2, a + 3]);
     }
-    group.add(_beams.createMesh());
+
+    // Sample the same grid the meadow uses so the glow fades before the
+    // terrain or water can cut across a bright part of the shaft.
+    const minHeight = -5.0;
+    const heightRange = 40.0;
+    final ground = _groundMesh!._positions;
+    final pixels = Uint8List(_groundCols * _groundRows * 4);
+    for (var i = 0; i < _groundCols * _groundRows; i += 1) {
+      pixels[i * 4] = (((ground[i * 3 + 1] - minHeight) / heightRange) * 255)
+          .round()
+          .clamp(0, 255);
+      pixels[i * 4 + 3] = 255;
+    }
+    final groundHeights =
+        three.DataTexture(
+            three.Uint8Array.fromList(pixels),
+            _groundCols,
+            _groundRows,
+            three.RGBAFormat,
+            three.UnsignedByteType,
+          )
+          ..magFilter = three.LinearFilter
+          ..minFilter = three.LinearFilter
+          ..needsUpdate = true;
+
+    _beamPositions = three.Float32BufferAttribute.fromList(
+      List<double>.filled(_beamSpots.length * 4 * 3, 0),
+      3,
+    );
+    final geometry = three.BufferGeometry()
+      ..setAttributeFromString('position', _beamPositions)
+      ..setAttributeFromString(
+        'uv',
+        three.Float32BufferAttribute.fromList(uvs, 2),
+      )
+      ..setIndex(indices);
+    _beamMaterial = three.ShaderMaterial.fromMap({
+      'uniforms': <String, dynamic>{
+        'uIntensity': <String, dynamic>{'value': 0.0},
+        'uGround': <String, dynamic>{'value': groundHeights},
+        'uGroundOrigin': <String, dynamic>{
+          // Put the first grid vertex at the centre of the first texel.
+          'value': three.Vector2(
+            _worldX(_groundMinU - _groundStep / 2),
+            _worldZ(_groundMinV - _groundStep / 2),
+          ),
+        },
+        'uGroundScale': <String, dynamic>{
+          'value': three.Vector2(
+            1 / (_groundStep * _groundCols),
+            -1 / (_groundStep * _groundRows),
+          ),
+        },
+      },
+      'transparent': true,
+      'depthWrite': false,
+      'blending': three.AdditiveBlending,
+      'side': three.DoubleSide,
+      'vertexShader': '''
+varying vec2 vBeam;
+varying vec3 vPosition;
+void main() {
+  vBeam = uv;
+  vPosition = position;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+''',
+      'fragmentShader':
+          '''
+uniform float uIntensity;
+uniform sampler2D uGround;
+uniform vec2 uGroundOrigin;
+uniform vec2 uGroundScale;
+varying vec2 vBeam;
+varying vec3 vPosition;
+void main() {
+  vec2 groundUv = (vPosition.xz - uGroundOrigin) * uGroundScale;
+  float ground = texture2D(uGround, groundUv).r * $heightRange + ($minHeight);
+  float clearance = vPosition.y - max(ground, $_riverLevel);
+  float contact = smoothstep(0.25, 2.0, clearance);
+  // Interpolate distance across the whole trapezoid before normalizing.
+  float width = mix($_beamFootWidth, $_beamTopWidth, vBeam.y);
+  float sides = 1.0 - smoothstep(0.0, 1.0, abs(vBeam.x) / width);
+  float foot = smoothstep(0.0, 0.26, vBeam.y);
+  float top = 1.0 - smoothstep(0.20, 1.0, vBeam.y);
+  gl_FragColor = vec4(1.0, 0.886, 0.627,
+                      uIntensity * contact * sides * foot * top);
+}
+''',
+    });
+    _beamMaterial.addEventListener('dispose', (_) => groundHeights.dispose());
+    group.add(
+      three.Mesh(geometry, _beamMaterial)
+        ..frustumCulled = false
+        ..renderOrder = 5,
+    );
   }
 
   @override
@@ -305,6 +408,9 @@ class _ForestScene extends OutdoorScene {
   }
 
   void _orientBeams([OutdoorLight? light]) {
+    if (_beamSpots.isEmpty) {
+      return;
+    }
     // Until the sky reports where the disc is, aim along the light.
     final sun =
         _sunPosition ??
@@ -313,7 +419,8 @@ class _ForestScene extends OutdoorScene {
           OutdoorScene._eyeY + (light?.sunY ?? 1) * 50,
           _eyeZ + (light?.sunZ ?? -1) * 50,
         );
-    final positions = <double>[];
+    final positions = _beamPositions.array.toDartList();
+    var offset = 0;
     for (final (u, v, width, length) in _beamSpots) {
       final gx = _worldX(u);
       final gz = _worldZ(v);
@@ -340,30 +447,18 @@ class _ForestScene extends OutdoorScene {
       final tx = gx + ax * length;
       final ty = gy + ay * length;
       final tz = gz + az * length;
-      // Light spreads as it leaves the sun: narrower up toward it, wider
-      // where it reaches the ground.
-      (double, double, double) ground(double side) =>
-          (gx + wx * side * 1.4, gy + wy * side * 1.4, gz + wz * side * 1.4);
-      (double, double, double) top(double side) =>
-          (tx + wx * side * 0.8, ty + wy * side * 0.8, tz + wz * side * 0.8);
-      // Left half: (left edge, centre) on the ground, then up; right half.
-      for (final quad in [
-        [ground(-1), ground(0), top(0), top(-1)],
-        [ground(0), ground(1), top(1), top(0)],
+      for (final (x, y, z, side) in [
+        (gx, gy, gz, -_beamFootWidth),
+        (gx, gy, gz, _beamFootWidth),
+        (tx, ty, tz, _beamTopWidth),
+        (tx, ty, tz, -_beamTopWidth),
       ]) {
-        for (final p in [
-          quad[0],
-          quad[1],
-          quad[2],
-          quad[0],
-          quad[2],
-          quad[3],
-        ]) {
-          positions.addAll([p.$1, p.$2, p.$3]);
-        }
+        positions[offset++] = x + wx * side;
+        positions[offset++] = y + wy * side;
+        positions[offset++] = z + wz * side;
       }
     }
-    _beams.setPositions(positions);
+    _beamPositions.needsUpdate = true;
   }
 
   // --- Birds ---------------------------------------------------------------------
@@ -413,8 +508,13 @@ class _ForestScene extends OutdoorScene {
   void _onRelight(OutdoorLight light) {
     _orientBeams(light);
     // Beams are strongest when the sun is low and the sky is clear.
-    _beams.intensity =
+    final beamIntensity =
         light.clearness * light.daylight * (0.18 + light.twilight * 0.4);
+    _beamMaterial.uniforms['uIntensity']['value'] = beamIntensity.clamp(
+      0.0,
+      1.0,
+    );
+    _beamMaterial.visible = beamIntensity > 0.005;
     _birdVisibility = _smoothstep(0.1, 0.35, light.daylight);
     final material = _birdMaterial;
     if (material != null) {

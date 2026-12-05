@@ -57,6 +57,7 @@ void main() {
     for (final environment in [
       OutdoorEnvironment.island,
       OutdoorEnvironment.city,
+      OutdoorEnvironment.forest,
     ]) {
       final first = OutdoorScene.build(environment, wallZ: -8)..relight(noon);
       final firstTextures = texturesFor(first);
