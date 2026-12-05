@@ -1,6 +1,6 @@
 part of 'outdoor_landscape.dart';
 
-/// A river valley in deep forest: a sunny meadow and pond below the house, a
+/// A river valley in deep forest: a sunny meadow below the house, a
 /// winding river with gravel bars, tall pines, and layered conifer ridges.
 /// Sunbeams and long shadows follow the sun through the day, clouds drift,
 /// the river flows and birds cross the sky.
@@ -47,12 +47,6 @@ class _ForestScene extends OutdoorScene {
 
   double _riverDistance(double u, double v) => (u - _riverU(v)).abs();
 
-  double _pond(double u, double v) {
-    final du = (u - 9.5) / 2.6;
-    final dv = (v - 12.5) / 1.8;
-    return 1 - _smoothstep(0.7, 1.0, math.sqrt(du * du + dv * dv));
-  }
-
   @override
   double height(double u, double v) {
     final broad = _fbm(u * 0.045 + 21, v * 0.045 - 8);
@@ -66,13 +60,11 @@ class _ForestScene extends OutdoorScene {
     h += _smoothstep(26, 46, v) * (4 + broad * 7 + sides * 5);
     h += _smoothstep(52, 64, v) * (5 + broad * 6);
     h += sides * 3 * _smoothstep(6, 24, v);
-    // River channel and pond.
+    // River channel.
     final half = _riverHalfWidth(v);
     final channel = 1 - _smoothstep(half, half + 1.6, _riverDistance(u, v));
     final valley = 1 - _smoothstep(26, 44, v);
-    h +=
-        (_riverLevel - 0.7 - h) * channel * math.max(valley, 0.0) +
-        (_riverLevel - 0.6 - h) * _pond(u, v);
+    h += (_riverLevel - 0.7 - h) * channel * math.max(valley, 0.0);
     return h;
   }
 
@@ -94,13 +86,11 @@ class _ForestScene extends OutdoorScene {
     // Gravel bars on the river's banks.
     final half = _riverHalfWidth(v);
     final bank = 1 - _smoothstep(half + 0.4, half + 2.4, _riverDistance(u, v));
-    color = _Rgb.lerp(
+    return _Rgb.lerp(
       color,
       _Rgb.lerp(const _Rgb.hex(0xB3AA98), const _Rgb.hex(0x948B7B), fine),
       bank * (1 - _smoothstep(26, 38, v)),
     );
-    // The pond mirrors the sky.
-    return _Rgb.lerp(color, const _Rgb.hex(0x7FA6C0), _pond(u, v));
   }
 
   @override
@@ -116,8 +106,8 @@ class _ForestScene extends OutdoorScene {
     _buildBirds();
   }
 
-  /// One sheet of water for the river and the pond. The river runs toward
-  /// the house, faster and whiter where it is shallow; the pond lies still.
+  /// One sheet of water for the river. It runs toward the house, faster and
+  /// whiter where it is shallow.
   void _buildRiver() {
     final water = _MirrorWater(level: _riverLevel, waveStrength: 0.9);
     water.sheet(
@@ -136,7 +126,7 @@ class _ForestScene extends OutdoorScene {
             (1 - _smoothstep(26, 44, v));
         final slope = 7 * 0.12 * math.cos(v * 0.12 + 0.6) + 0.12;
         final length = math.sqrt(slope * slope + 1);
-        final speed = 1.3 * channel * (1 - _pond(u, v));
+        final speed = 1.3 * channel;
         final shallow = 1 - _smoothstep(0.05, 0.55, depth);
         return (
           flowX: -slope / length * speed,
@@ -177,7 +167,7 @@ class _ForestScene extends OutdoorScene {
         final scale = 0.85 + random.nextDouble() * 0.5;
         final h = height(tu, tv);
         final half = _riverHalfWidth(tv);
-        if (_riverDistance(tu, tv) < half + 1.8 || _pond(tu, tv) > 0.05) {
+        if (_riverDistance(tu, tv) < half + 1.8) {
           continue;
         }
         // The meadow in front stays open, scattered with a few tall pines.

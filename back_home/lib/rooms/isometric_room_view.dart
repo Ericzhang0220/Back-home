@@ -15,6 +15,7 @@ import 'sky_moon.dart';
 import 'sky_stars.dart';
 import 'sky_sun.dart';
 import 'sky_weather.dart';
+import 'window_desk_props.dart';
 
 enum _RoomTapTarget { desk, bed, radio, window }
 
@@ -1161,6 +1162,18 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
     _registerRoomTapSurface(windowSeatBase, _RoomTapTarget.desk);
 
     _addRadiator(scene, roomDepth);
+    final deskAccessoriesStart = scene.children.length;
+
+    _addDeskProps(scene, roomDepth);
+
+    // Match visible accessories instead of covering the lower window with a
+    // tall invisible desk box. The radio's own target keeps its separate action.
+    for (final accessory in scene.children.skip(deskAccessoriesStart)) {
+      if (_resolveRoomTapTarget(accessory) != null) {
+        continue;
+      }
+      _registerRoomTapSurface(accessory, _RoomTapTarget.desk);
+    }
     _addDeskStool(scene, roomDepth);
 
     final pendantZ = -roomDepth / 2 + 3.1;
@@ -2006,6 +2019,29 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
         if (opacity < 1.0) 'opacity': opacity,
       }),
     )..position.setValues(x, y, z);
+  }
+
+  void _addDeskProps(three.Scene scene, double roomDepth) {
+    final deskZ = -roomDepth / 2 + 0.36;
+
+    // Seat top is y 0.87 (window seat centre 0.7 + half its 0.34 height).
+    final props = buildWindowDeskProps();
+    props.root.position.setValues(0, 0.87, deskZ);
+    scene.add(props.root);
+    _registerRoomTapSurface(props.radio, _RoomTapTarget.radio);
+
+    // Invisible hit box around the radio so tapping it opens the music picker.
+    // A touch larger than the body; normal depth ordering still applies.
+    _addRoomTapTarget(
+      scene,
+      target: _RoomTapTarget.radio,
+      width: 0.92,
+      height: 0.6,
+      depth: 0.5,
+      x: 1.5,
+      y: 1.12,
+      z: deskZ + 0.05,
+    );
   }
 
   void _addDeskStool(three.Scene scene, double roomDepth) {
