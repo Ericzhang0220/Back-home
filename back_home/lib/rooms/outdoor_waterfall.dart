@@ -296,7 +296,7 @@ class _WaterfallScene extends OutdoorScene {
 
   void _buildRocks(_LitMesh solids) {
     final random = math.Random(0x80C5);
-    final unit = _unitIcosahedron(0);
+    final unit = _unitIcosahedron(3);
     for (var i = 0; i < 46; i += 1) {
       final u = (random.nextDouble() - 0.5) * 26;
       final v = 7 + random.nextDouble() * (_lipV - 9);

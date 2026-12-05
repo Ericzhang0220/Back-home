@@ -492,15 +492,10 @@ class AiChatRepository {
     ).orderBy('createdAt').snapshots().map(_toMessages);
   }
 
-  /// Discovery cards only render the two latest turns. Keep adjacent cards
-  /// ready without subscribing to each character's complete chat history.
-  Stream<List<AiMessage>> watchCharacterPreviewMessages(String characterId) {
-    return _characterMessagesRef(characterId)
-        .orderBy('createdAt', descending: true)
-        .limit(2)
-        .snapshots()
-        .map((snapshot) => _toMessages(snapshot).reversed.toList());
-  }
+  /// Discovery cards allow scrolling back through the same conversation as
+  /// the full chat page, including messages sent before the card was opened.
+  Stream<List<AiMessage>> watchCharacterPreviewMessages(String characterId) =>
+      watchCharacterMessages(characterId);
 
   /// Streams the per-character conversation previews shown on the AI tab,
   /// keyed by character id.

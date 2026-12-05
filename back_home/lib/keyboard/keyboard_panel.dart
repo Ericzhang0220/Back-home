@@ -76,143 +76,104 @@ class CharacterKeyboard extends StatelessWidget {
                   ),
                   child: Column(
                     children: [
-                      SizedBox(
-                        height: short ? 25 : 32,
-                        child: Row(
-                          children: [
-                            const SizedBox(width: 7),
-                            Icon(skin.motif, color: skin.accent, size: 17),
-                            const SizedBox(width: 7),
-                            Expanded(
-                              child: Text(
-                                skin.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontFamilyFallback: ['ChetCJK'],
-                                  color: skin.ink.withValues(alpha: 0.88),
-                                  fontSize: 11,
-                                  letterSpacing: 0.5,
-                                ),
-                              ),
-                            ),
-                            if (onSystem != null)
-                              Semantics(
-                                label: 'System keyboard',
-                                button: true,
-                                child: IconButton(
-                                  onPressed: onSystem,
-                                  padding: EdgeInsets.zero,
-                                  constraints: const BoxConstraints.tightFor(
-                                    width: 36,
-                                  ),
-                                  icon: Icon(
-                                    Icons.keyboard_outlined,
-                                    color: skin.ink,
-                                    size: 19,
+                      if (onSystem != null || onHide != null)
+                        SizedBox(
+                          height: short ? 25 : 32,
+                          child: Row(
+                            children: [
+                              const Spacer(),
+                              if (onSystem != null)
+                                Semantics(
+                                  label: 'System keyboard',
+                                  button: true,
+                                  child: IconButton(
+                                    onPressed: onSystem,
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints.tightFor(
+                                      width: 36,
+                                    ),
+                                    icon: Icon(
+                                      Icons.keyboard_outlined,
+                                      color: skin.ink,
+                                      size: 19,
+                                    ),
                                   ),
                                 ),
-                              ),
-                            if (onHide != null)
-                              Semantics(
-                                label: 'Hide keyboard',
-                                button: true,
-                                child: IconButton(
-                                  onPressed: onHide,
-                                  padding: EdgeInsets.zero,
-                                  constraints: const BoxConstraints.tightFor(
-                                    width: 36,
-                                  ),
-                                  icon: Icon(
-                                    Icons.keyboard_arrow_down_rounded,
-                                    color: skin.ink,
-                                    size: 23,
+                              if (onHide != null)
+                                Semantics(
+                                  label: 'Hide keyboard',
+                                  button: true,
+                                  child: IconButton(
+                                    onPressed: onHide,
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints.tightFor(
+                                      width: 36,
+                                    ),
+                                    icon: Icon(
+                                      Icons.keyboard_arrow_down_rounded,
+                                      color: skin.ink,
+                                      size: 23,
+                                    ),
                                   ),
                                 ),
-                              ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                      SizedBox(
-                        height: short ? 31 : 39,
-                        child: editing.pinyin.isEmpty
-                            ? Row(
-                                children: [
-                                  const SizedBox(width: 9),
-                                  Text(
-                                    editing.chinese ? 'Pinyin' : 'English',
+                      if (editing.pinyin.isNotEmpty)
+                        SizedBox(
+                          height: short ? 31 : 39,
+                          child: Row(
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 85,
+                                  ),
+                                  child: Text(
+                                    editing.pinyin,
+                                    overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
                                       fontFamilyFallback: ['ChetCJK'],
                                       color: skin.accent,
-                                      fontSize: 12,
+                                      fontSize: 13,
                                     ),
                                   ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Text(
-                                      'A little closer, one word at a time.',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontFamilyFallback: ['ChetCJK'],
-                                        color: skin.ink.withValues(alpha: 0.65),
-                                        fontSize: 11,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              )
-                            : Row(
-                                children: [
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                    ),
-                                    child: ConstrainedBox(
-                                      constraints: const BoxConstraints(
-                                        maxWidth: 85,
-                                      ),
-                                      child: Text(
-                                        editing.pinyin,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontFamilyFallback: ['ChetCJK'],
-                                          color: skin.accent,
-                                          fontSize: 13,
+                                ),
+                              ),
+                              Expanded(
+                                child: ListView(
+                                  scrollDirection: Axis.horizontal,
+                                  children: [
+                                    for (final candidate in suggestions)
+                                      TextButton(
+                                        onPressed: () {
+                                          HapticFeedback.lightImpact();
+                                          editing.choose(candidate);
+                                        },
+                                        style: TextButton.styleFrom(
+                                          foregroundColor: skin.ink,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                          ),
+                                          minimumSize: const Size(30, 32),
+                                        ),
+                                        child: Text(
+                                          candidate.text,
+                                          style: const TextStyle(
+                                            fontFamilyFallback: ['ChetCJK'],
+                                            fontSize: 17,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  ),
-                                  Expanded(
-                                    child: ListView(
-                                      scrollDirection: Axis.horizontal,
-                                      children: [
-                                        for (final candidate in suggestions)
-                                          TextButton(
-                                            onPressed: () =>
-                                                editing.choose(candidate),
-                                            style: TextButton.styleFrom(
-                                              foregroundColor: skin.ink,
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 10,
-                                                  ),
-                                              minimumSize: const Size(30, 32),
-                                            ),
-                                            child: Text(
-                                              candidate.text,
-                                              style: const TextStyle(
-                                                fontFamilyFallback: ['ChetCJK'],
-                                                fontSize: 17,
-                                              ),
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
-                      ),
+                            ],
+                          ),
+                        ),
                       for (var i = 0; i < rows.length; i++)
                         Expanded(
                           child: Padding(
@@ -380,20 +341,20 @@ class _GlassKeyState extends State<_GlassKey> {
       label: widget.label,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTapDown: (_) => setState(() => _pressed = true),
+        onTapDown: (_) {
+          HapticFeedback.lightImpact();
+          setState(() => _pressed = true);
+        },
         onTapCancel: _release,
         onTapUp: (_) => _release(),
-        onTap: () {
-          HapticFeedback.selectionClick();
-          widget.onTap();
-        },
+        onTap: widget.onTap,
         onLongPressStart: (_) {
           if (widget.repeat) {
             widget.onTap();
-            _repeat = Timer.periodic(
-              const Duration(milliseconds: 70),
-              (_) => widget.onTap(),
-            );
+            _repeat = Timer.periodic(const Duration(milliseconds: 70), (_) {
+              HapticFeedback.lightImpact();
+              widget.onTap();
+            });
           } else {
             widget.onLongPress?.call();
           }

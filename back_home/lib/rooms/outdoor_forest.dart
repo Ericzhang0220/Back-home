@@ -239,7 +239,7 @@ class _ForestScene extends OutdoorScene {
 
   void _buildRocks(_LitMesh solids) {
     final random = math.Random(0x50CC);
-    final unit = _unitIcosahedron(0);
+    final unit = _unitIcosahedron(3);
     for (var i = 0; i < 30; i += 1) {
       final v = 4 + random.nextDouble() * 24;
       final side = random.nextBool() ? 1 : -1;

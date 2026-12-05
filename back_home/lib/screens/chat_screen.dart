@@ -1423,8 +1423,7 @@ class _AiDiscoveryPageState extends State<AiDiscoveryPage> {
             isAiKeyboard: true,
             bubbles: [
               _DiscoveryBubble(text: character.introduction),
-              for (final message
-                  in recentMessages.reversed.take(2).toList().reversed)
+              for (final message in recentMessages)
                 _DiscoveryBubble(
                   text: message.text,
                   isUser: message.isUser,
@@ -4065,47 +4064,40 @@ class _DirectChatScreenState extends State<_DirectChatScreen> {
         }
 
         final messages = snapshot.data ?? const <AiMessage>[];
-        if (messages.isEmpty && !_isReplying) {
-          return _emptyConversationNotice(
-            StreamBuilder<AiCharacter?>(
-              stream: _characterStream,
-              initialData: widget.initialCharacter,
-              builder: (context, character) => Text(
-                'Hi, I am ${character.data?.name ?? widget.peer.displayName}. '
-                'What do you want to talk through?',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: _background.mode == ChatBackgroundMode.plain
-                      ? null
-                      : Colors.white,
-                ),
-              ),
-            ),
-          );
-        }
-
-        return _MessageList(
-          photoSurface: _background.mode != ChatBackgroundMode.plain,
-          inbox: widget.inbox,
-          onOpenSharedCard: _openSharedCard,
-          readKey: 'ai:${widget.peer.id}',
-          messages: [
-            for (final message in messages)
+        return StreamBuilder<AiCharacter?>(
+          stream: _characterStream,
+          initialData: widget.initialCharacter,
+          builder: (context, character) => _MessageList(
+            photoSurface: _background.mode != ChatBackgroundMode.plain,
+            inbox: widget.inbox,
+            onOpenSharedCard: _openSharedCard,
+            readKey: 'ai:${widget.peer.id}',
+            messages: [
               _DirectMessage(
-                id: message.id,
-                isMine: message.isUser,
-                text: message.text,
-                sharedCharacter: message.sharedCharacter,
-                sentAt: message.createdAt,
-              ),
-            if (_isReplying)
-              const _DirectMessage(
+                id: 'character-introduction',
                 isMine: false,
-                text: '',
+                text:
+                    character.data?.introduction ??
+                    'Hi, I am ${widget.peer.displayName}. What do you want to talk through?',
                 sentAt: null,
-                isPending: true,
               ),
-          ],
+              for (final message in messages)
+                _DirectMessage(
+                  id: message.id,
+                  isMine: message.isUser,
+                  text: message.text,
+                  sharedCharacter: message.sharedCharacter,
+                  sentAt: message.createdAt,
+                ),
+              if (_isReplying)
+                const _DirectMessage(
+                  isMine: false,
+                  text: '',
+                  sentAt: null,
+                  isPending: true,
+                ),
+            ],
+          ),
         );
       },
     );

@@ -384,7 +384,7 @@ class IslandScene extends OutdoorScene {
 
   void _buildRocks(_LitMesh solids) {
     final random = math.Random(0x0CC5);
-    final unit = _unitIcosahedron(0);
+    final unit = _unitIcosahedron(3);
     // Pale sea cliffs and boulders along the coast.
     for (var i = 0; i < 70; i += 1) {
       final a = random.nextDouble() * math.pi * 2;

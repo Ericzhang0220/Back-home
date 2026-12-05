@@ -139,6 +139,49 @@ class _InventoryScreenState extends State<InventoryScreen> {
     if (error != null) _showError(error);
   }
 
+  Widget _keyboardCard(KeyboardSkin skin) {
+    final store = widget.store;
+    final project = store.projects
+        .where((project) => project.selectedId == skin.id)
+        .firstOrNull;
+    final active = store.enabled && store.activeId == skin.id;
+    final type = project == null
+        ? 'Shop keyboard theme · ${skin.category}'
+        : 'Custom AI keyboard · Design ${project.results.indexWhere((result) => result.skin.id == skin.id) + 1}';
+    final status = active
+        ? (store.scope == KeyboardUseScope.aiOnly
+              ? 'On · AI chats only'
+              : 'On · All app pages')
+        : 'Off';
+    return Card(
+      child: ListTile(
+        leading: Icon(skin.motif, color: skin.accent),
+        title: Text(
+          project == null ? skin.name : '${project.characterName} keyboard',
+        ),
+        subtitle: Text('$type\n$status'),
+        isThreeLine: true,
+        onTap: store.busy ? null : () => _apply(skin),
+        trailing: Semantics(
+          label: 'Use ${skin.name}',
+          child: Switch.adaptive(
+            value: active,
+            activeTrackColor: AppColors.clay,
+            onChanged: store.busy
+                ? null
+                : (enabled) {
+                    if (enabled) {
+                      _apply(skin);
+                    } else {
+                      _turnOff();
+                    }
+                  },
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: Listenable.merge([widget.store, widget.store.room]),
@@ -160,14 +203,14 @@ class _InventoryScreenState extends State<InventoryScreen> {
                     SegmentedButton<bool>(
                       segments: const [
                         ButtonSegment(
-                          value: true,
-                          icon: Icon(Icons.keyboard_rounded),
-                          label: Text('Keyboards'),
-                        ),
-                        ButtonSegment(
                           value: false,
                           icon: Icon(Icons.chair_outlined),
                           label: Text('Furniture'),
+                        ),
+                        ButtonSegment(
+                          value: true,
+                          icon: Icon(Icons.keyboard_rounded),
+                          label: Text('Keyboards'),
                         ),
                       ],
                       selected: {_keyboards},
@@ -181,35 +224,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                       'Turn on a keyboard, or turn it off to use your system keyboard.',
                     ),
                     const SizedBox(height: 12),
-                    for (final skin in store.ownedSkins)
-                      Card(
-                        child: ListTile(
-                          leading: Icon(skin.motif, color: skin.accent),
-                          title: Text(skin.name),
-                          subtitle: Text(
-                            store.enabled && store.activeId == skin.id
-                                ? '${skin.category} · On'
-                                : '${skin.category} · Off',
-                          ),
-                          onTap: store.busy ? null : () => _apply(skin),
-                          trailing: Semantics(
-                            label: 'Use ${skin.name}',
-                            child: Switch.adaptive(
-                              value: store.enabled && store.activeId == skin.id,
-                              activeTrackColor: AppColors.clay,
-                              onChanged: store.busy
-                                  ? null
-                                  : (enabled) {
-                                      if (enabled) {
-                                        _apply(skin);
-                                      } else {
-                                        _turnOff();
-                                      }
-                                    },
-                            ),
-                          ),
-                        ),
-                      ),
+                    for (final skin in store.ownedSkins) _keyboardCard(skin),
                   ] else ...[
                     DropdownButtonFormField<RoomItemCategory>(
                       initialValue: _category,
@@ -252,8 +267,9 @@ class _InventoryScreenState extends State<InventoryScreen> {
                                     final result = store.room.addOwnedItem(
                                       item.id,
                                     );
-                                    if (!result.isSuccess)
+                                    if (!result.isSuccess) {
                                       _showError(result.message);
+                                    }
                                   },
                             child: const Text('Place'),
                           ),

@@ -457,50 +457,44 @@ abstract class OutdoorScene {
     _Rgb color, {
     _Rgb? moss,
   }) {
-    final sx = size * (0.9 + random.nextDouble() * 0.6);
+    final sx = size * (1.05 + random.nextDouble() * 0.45);
     final sy = size * (0.5 + random.nextDouble() * 0.35);
-    final sz = size * (0.8 + random.nextDouble() * 0.5);
+    final sz = size * (0.75 + random.nextDouble() * 0.3);
     final yaw = random.nextDouble() * math.pi;
     final c = math.cos(yaw);
     final s = math.sin(yaw);
-    for (var i = 0; i < unit.length; i += 9) {
-      final p = List<double>.filled(9, 0);
-      for (var k = 0; k < 3; k += 1) {
-        final ux = unit[i + k * 3];
-        final uy = unit[i + k * 3 + 1];
-        final uz = unit[i + k * 3 + 2];
-        final bump =
-            0.8 +
-            0.4 *
-                _hash3(
-                  (ux * 991).round() + (x * 7).round(),
-                  (uy * 991).round(),
-                  (uz * 991).round() + (z * 7).round(),
-                );
-        final lx = ux * sx * bump;
-        final lz = uz * sz * bump;
-        p[k * 3] = x + lx * c - lz * s;
-        p[k * 3 + 1] = y + uy * sy * bump;
-        p[k * 3 + 2] = z + lx * s + lz * c;
-      }
-      final n = _faceNormal(p);
-      var faceColor = color.scale(0.92 + random.nextDouble() * 0.12);
-      // Moss gathers on the upward-facing facets.
-      if (moss != null && n.$2 > 0.45) {
-        faceColor = _Rgb.lerp(faceColor, moss, (n.$2 - 0.45) * 1.6);
-      }
-      for (var k = 0; k < 3; k += 1) {
-        mesh.vertex(
-          p[k * 3],
-          p[k * 3 + 1],
-          p[k * 3 + 2],
-          n.$1,
-          n.$2,
-          n.$3,
-          faceColor,
-          ao: 0.7 + 0.3 * (unit[i + k * 3 + 1] * 0.5 + 0.5),
-        );
-      }
+    final stoneColor = color.scale(0.94 + random.nextDouble() * 0.08);
+    // A small, continuous bulge gives each ellipsoid a weathered outline.
+    // Shared vertices retain the same position and shading across triangles.
+    final bulge = (random.nextDouble() - 0.5) * 0.12;
+    for (var i = 0; i < unit.length; i += 3) {
+      final ux = unit[i];
+      final uy = unit[i + 1];
+      final uz = unit[i + 2];
+      final radius = 1 + bulge * uy;
+      final lx = ux * sx * radius;
+      final lz = uz * sz * radius;
+      // Surface normal for the smooth radial bulge, then inverse-scale it
+      // into the ellipsoid before applying the stone's orientation.
+      final radialNormal = radius + bulge * uy;
+      final nx = radialNormal * ux / sx;
+      final ny = (radialNormal * uy - bulge) / sy;
+      final nz = radialNormal * uz / sz;
+      final length = math.sqrt(nx * nx + ny * ny + nz * nz);
+      final normalY = ny / length;
+      final surfaceColor = moss != null && normalY > 0.45
+          ? _Rgb.lerp(stoneColor, moss, (normalY - 0.45) * 1.6)
+          : stoneColor;
+      mesh.vertex(
+        x + lx * c - lz * s,
+        y + uy * sy * radius,
+        z + lx * s + lz * c,
+        (nx * c - nz * s) / length,
+        normalY,
+        (nx * s + nz * c) / length,
+        surfaceColor,
+        ao: 0.7 + 0.3 * (uy * 0.5 + 0.5),
+      );
     }
   }
 

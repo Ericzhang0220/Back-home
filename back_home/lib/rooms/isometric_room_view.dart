@@ -14,6 +14,7 @@ import 'sky_dome.dart';
 import 'sky_moon.dart';
 import 'sky_stars.dart';
 import 'sky_sun.dart';
+import 'sky_weather.dart';
 
 enum _RoomTapTarget { desk, bed, radio, window }
 
@@ -106,6 +107,7 @@ class IsometricRoomView extends StatefulWidget {
     this.onTapWindow,
     this.onDoubleTapRoom,
     this.skyWeather = SkyWeather.clear,
+    this.skyCloudCover,
     this.skyTimeOfDay,
     this.outdoorEnvironment = OutdoorEnvironment.island,
     this.cameraZoom = 1,
@@ -143,6 +145,9 @@ class IsometricRoomView extends StatefulWidget {
 
   /// Weather shown through the window.
   final SkyWeather skyWeather;
+
+  /// Actual sky fraction in Auto, or null to use the manual preset.
+  final double? skyCloudCover;
 
   /// Time of day for the sky as a fraction of the day in `[0, 1)` (0 = midnight,
   /// 0.25 = sunrise, 0.5 = noon, 0.75 = sunset). When null the real clock is used.
@@ -425,6 +430,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
     if (_threeConfigured &&
         _threeJs != null &&
         (widget.skyWeather != oldWidget.skyWeather ||
+            widget.skyCloudCover != oldWidget.skyCloudCover ||
             widget.skyTimeOfDay != oldWidget.skyTimeOfDay ||
             widget.outdoorEnvironment != oldWidget.outdoorEnvironment)) {
       _rebuildSky();
@@ -1663,7 +1669,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
       ),
     );
 
-    if (look.isNight) {
+    if (look.isNight && look.celestialOpacity > .01) {
       // Few stars survive the glow of a city; elsewhere a faint band of many
       // small ones crosses the sky as well.
       final city = widget.outdoorEnvironment == OutdoorEnvironment.city;
@@ -1698,7 +1704,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
           ));
         }
       }
-      _skyStars = SkyStars(stars: stars, opacity: 1)
+      _skyStars = SkyStars(stars: stars, opacity: look.celestialOpacity)
         ..position.z = backdropZ + 0.45;
       group.add(_skyStars!);
     }
@@ -1708,15 +1714,15 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
       color: look.sun,
       opacity: look.celestialOpacity,
     )..position.z = celestialZ;
-    _skyMoon = SkyMoon(
-      radius: 0.95 * skyScale,
-      opacity: math.max(0.72, look.celestialOpacity),
-    )..position.z = celestialZ + 0.1;
+    _skyMoon = SkyMoon(radius: 0.95 * skyScale, opacity: look.celestialOpacity)
+      ..position.z = celestialZ + 0.1;
     group
       ..add(_skySun!)
       ..add(_skyMoon!);
     _positionCelestialBodies(time);
 
+    final cloudBanks =
+        weather == SkyWeather.overcast || weather == SkyWeather.rain;
     final cloudDusk = (1 - look.daylight / 0.4).clamp(0.0, 1.0) * 0.92;
     for (var cloudIndex = 0; cloudIndex < look.clouds; cloudIndex += 1) {
       final farLayer = cloudIndex.isEven;
@@ -1743,8 +1749,10 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
               shadowColor: _lerpColor(look.cloudShadow, 0x10141C, cloudDusk),
               opacity: look.cloudOpacity,
             )
+            ..scale.setValues(cloudBanks ? 1.65 : 1, cloudBanks ? .55 : 1, 1)
             ..position.setValues(
-              cloudCenterX + (((cloudIndex * 37) % 101) / 101.0 - 0.5) * spread,
+              cloudCenterX +
+                  (((cloudIndex * 37 + 47) % 101) / 101.0 - 0.5) * spread,
               math.max(5.5, cloudFloor) +
                   (((cloudIndex * 61) % 97) / 97.0) * 8.5,
               cloudZ,
@@ -1886,43 +1894,71 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
     );
     var horizonGlow = _lerpColor(0x718DAD, sun, twilightStrength);
 
-    var clouds = 2;
+    final clouds = skyCloudCount(weather, cloudCover: widget.skyCloudCover);
     var rain = false;
     var cloudColor = 0xF4F1EC;
     var cloudShadow = 0xC5CBD2;
     var cloudOpacity = 0.72;
-    var celestialOpacity = 1.0;
+    final celestialOpacity = skyCelestialOpacity(
+      weather,
+      cloudCover: widget.skyCloudCover,
+    );
     switch (weather) {
       case SkyWeather.clear:
-        clouds = 2;
         cloudOpacity = 0.84;
       case SkyWeather.cloudy:
-        clouds = 6;
         cloudColor = 0xF0ECE6;
         cloudShadow = 0xB0B6BD;
         cloudOpacity = 0.94;
-        celestialOpacity = 0.82;
-        zenith = _lerpColor(zenith, 0x9AA3AD, 0.25);
-        horizon = _lerpColor(horizon, 0xB8BEC6, 0.25);
+        zenith = _lerpColor(
+          zenith,
+          _lerpColor(0x1C2435, 0x9AA3AD, daylight),
+          0.25,
+        );
+        horizon = _lerpColor(
+          horizon,
+          _lerpColor(0x2B3546, 0xB8BEC6, daylight),
+          0.25,
+        );
       case SkyWeather.overcast:
-        clouds = 10;
         cloudColor = 0xAFB4BB;
         cloudShadow = 0x858B92;
         cloudOpacity = 1;
-        celestialOpacity = 0.12;
-        zenith = _lerpColor(zenith, 0x8C9298, 0.6);
-        horizon = _lerpColor(horizon, 0xA2A7AD, 0.6);
-        horizonGlow = _lerpColor(horizonGlow, 0xA7ACB2, 0.72);
+        zenith = _lerpColor(
+          zenith,
+          _lerpColor(0x141A24, 0x8C9298, daylight),
+          0.6,
+        );
+        horizon = _lerpColor(
+          horizon,
+          _lerpColor(0x26303B, 0xA2A7AD, daylight),
+          0.6,
+        );
+        horizonGlow = _lerpColor(
+          horizonGlow,
+          _lerpColor(0x26303B, 0xA7ACB2, daylight),
+          0.72,
+        );
       case SkyWeather.rain:
-        clouds = 9;
         rain = true;
         cloudColor = 0x7E848C;
         cloudShadow = 0x555B63;
         cloudOpacity = 1;
-        celestialOpacity = 0;
-        zenith = _lerpColor(zenith, 0x5C6066, 0.65);
-        horizon = _lerpColor(horizon, 0x6E7378, 0.65);
-        horizonGlow = _lerpColor(horizonGlow, 0x737A82, 0.8);
+        zenith = _lerpColor(
+          zenith,
+          _lerpColor(0x101620, 0x5C6066, daylight),
+          0.65,
+        );
+        horizon = _lerpColor(
+          horizon,
+          _lerpColor(0x1C2530, 0x6E7378, daylight),
+          0.65,
+        );
+        horizonGlow = _lerpColor(
+          horizonGlow,
+          _lerpColor(0x1C2530, 0x737A82, daylight),
+          0.8,
+        );
     }
 
     // City nights are near-black overhead with a band of light-polluted haze
@@ -2340,8 +2376,9 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
       three.Vector3(0, 1, 0),
       three.Vector3(0, placed.elevation, 0),
     );
-    if (_raycaster.ray.intersectPlane(_dragPlane, _dragIntersection) == null)
+    if (_raycaster.ray.intersectPlane(_dragPlane, _dragIntersection) == null) {
       return;
+    }
     _activeDragItemId = sceneFurniture.itemId;
     _dragPreviewValid = true;
     _dragOffset

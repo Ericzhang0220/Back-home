@@ -67,10 +67,8 @@ class _RoomScreenState extends State<RoomScreen> {
   static const Duration _chromeFadeIn = Duration(milliseconds: 320);
   static const Duration _chromeFadeOut = Duration(seconds: 2);
 
-  // How often the live sky re-derives weather from the cached forecast. This
-  // only hits the network when the cache passes its TTL; otherwise it just
-  // re-indexes the day's hourly codes so the sky follows the clock.
-  static const Duration _weatherRefreshInterval = Duration(minutes: 20);
+  // Refresh current local conditions while Auto is enabled.
+  static const Duration _weatherRefreshInterval = Duration(minutes: 15);
 
   Timer? _nightHintFadeTimer;
   Timer? _nightGlowDimTimer;
@@ -85,7 +83,9 @@ class _RoomScreenState extends State<RoomScreen> {
   bool _nightHintVisible = false;
   bool _nightGlowDimmed = false;
   MoonState _moon = MoonState.estimate(DateTime.now());
-  SkyWeather? _autoWeather; // latest reading from WeatherService
+  LocalWeather? _autoWeather;
+  late bool _weatherAuto;
+  late final AppLifecycleListener _lifecycleListener;
   double _cameraZoom = 1.0;
   bool _showFurnitureColliders = false;
 
@@ -95,13 +95,21 @@ class _RoomScreenState extends State<RoomScreen> {
   /// on (falling back to the manual value until the first fetch lands),
   /// otherwise the manually chosen weather.
   SkyWeather get _effectiveWeather => widget.settingsController.weatherAuto
-      ? (_autoWeather ?? widget.settingsController.skyWeather)
+      ? (_autoWeather?.weather ?? widget.settingsController.skyWeather)
       : widget.settingsController.skyWeather;
 
   @override
   void initState() {
     super.initState();
-    _refreshWeather();
+    _weatherAuto = widget.settingsController.weatherAuto;
+    widget.settingsController.addListener(_handleWeatherSettings);
+    _lifecycleListener = AppLifecycleListener(
+      onResume: () {
+        if (widget.isActive) unawaited(_refreshWeather());
+      },
+    );
+    unawaited(_refreshWeather());
+    unawaited(_refreshMoon());
     _moonTimer = Timer.periodic(const Duration(minutes: 1), (_) {
       if (widget.isActive && _nightMode) unawaited(_refreshMoon());
     });
@@ -111,11 +119,28 @@ class _RoomScreenState extends State<RoomScreen> {
     );
   }
 
+  void _handleWeatherSettings() {
+    final enabled = widget.settingsController.weatherAuto;
+    if (enabled == _weatherAuto) return;
+    _weatherAuto = enabled;
+    if (enabled) unawaited(_refreshWeather());
+  }
+
+  @override
+  void didUpdateWidget(covariant RoomScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.settingsController != widget.settingsController) {
+      oldWidget.settingsController.removeListener(_handleWeatherSettings);
+      widget.settingsController.addListener(_handleWeatherSettings);
+      _handleWeatherSettings();
+    }
+    if (widget.isActive && !oldWidget.isActive) unawaited(_refreshWeather());
+  }
+
   Future<void> _refreshWeather() async {
-    final weather = await WeatherService.instance.currentSkyWeather();
-    if (!mounted) return;
-    if (weather != null) setState(() => _autoWeather = weather);
-    await _refreshMoon();
+    if (!widget.settingsController.weatherAuto || !widget.isActive) return;
+    final weather = await WeatherService.instance.currentWeather();
+    if (mounted) setState(() => _autoWeather = weather);
   }
 
   Future<void> _refreshMoon() async {
@@ -130,6 +155,8 @@ class _RoomScreenState extends State<RoomScreen> {
     _nightGlowDimTimer?.cancel();
     _nightExitTimer?.cancel();
     _weatherTimer?.cancel();
+    _lifecycleListener.dispose();
+    widget.settingsController.removeListener(_handleWeatherSettings);
     _moonTimer?.cancel();
     super.dispose();
   }
@@ -331,6 +358,9 @@ class _RoomScreenState extends State<RoomScreen> {
                       onTapWindow: _openOutsideView,
                       onDoubleTapRoom: _handleDoubleTap,
                       skyWeather: _effectiveWeather,
+                      skyCloudCover: widget.settingsController.weatherAuto
+                          ? _autoWeather?.cloudCover
+                          : null,
                       skyTimeOfDay: widget.settingsController.skyTimeOfDay,
                       outdoorEnvironment:
                           widget.settingsController.outdoorEnvironment,
@@ -469,10 +499,8 @@ class _RoomScreenState extends State<RoomScreen> {
                                 .cameraRotateSensitivity,
                             onSkyWeather:
                                 widget.settingsController.setSkyWeather,
-                            onWeatherAuto: () {
-                              widget.settingsController.setWeatherAuto();
-                              _refreshWeather();
-                            },
+                            onWeatherAuto:
+                                widget.settingsController.setWeatherAuto,
                             onSkyTimeOfDay:
                                 widget.settingsController.setSkyTimeOfDay,
                             outdoorEnvironment:
