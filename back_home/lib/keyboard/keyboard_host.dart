@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -230,23 +229,11 @@ class _CharacterInputControl extends ChangeNotifier with TextInputControl {
         if (client != null) TextInput.updateEditingValue(value);
       },
     );
-    editing.lexicon = PinyinLexicon.cached;
-    unawaited(
-      PinyinLexicon.load()
-          .then((lexicon) {
-            if (_disposed) return;
-            editing.lexicon = lexicon;
-            editing.sync(editing.value);
-            notifyListeners();
-          })
-          .catchError((Object _) {}),
-    );
   }
   late final KeyboardEditing editing;
   TextInputClient? client;
   TextInputConfiguration configuration = const TextInputConfiguration();
   bool visible = false;
-  bool _disposed = false;
   String get actionLabel => switch (configuration.inputAction) {
     TextInputAction.newline => 'Return',
     TextInputAction.next => 'Next',
@@ -260,10 +247,10 @@ class _CharacterInputControl extends ChangeNotifier with TextInputControl {
       editing.pinyin = '';
       if (configuration.inputType == TextInputType.number ||
           configuration.inputType == TextInputType.phone) {
-        editing.chinese = false;
         editing.symbols = true;
       }
     }
+    editing.chinese = false;
     this.client = client;
     this.configuration = configuration;
     editing.sync(client.currentTextEditingValue ?? TextEditingValue.empty);
@@ -301,10 +288,16 @@ class _CharacterInputControl extends ChangeNotifier with TextInputControl {
 
   @override
   void setEditingState(TextEditingValue value) => editing.sync(value);
-  void action() => client?.performAction(configuration.inputAction);
+  void action() {
+    if (configuration.inputAction == TextInputAction.newline) {
+      editing.key('\n');
+    } else {
+      client?.performAction(configuration.inputAction);
+    }
+  }
+
   @override
   void dispose() {
-    _disposed = true;
     editing.dispose();
     super.dispose();
   }

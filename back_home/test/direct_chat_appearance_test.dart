@@ -7,7 +7,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 // ignore_for_file: subtype_of_sealed_class
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:back_home/chat/ai_character_photo.dart';
 import 'package:back_home/chat/ai_chat_repository.dart';
@@ -22,6 +21,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _Firestore implements FirebaseFirestore {
@@ -49,6 +49,15 @@ class _Repository extends AiChatRepository {
       );
   AiCharacter character;
   final changes = StreamController<AiCharacter?>.broadcast();
+  final sentMessages = <(String, String)>[];
+  @override
+  Future<void> sendToCharacter({
+    required String characterId,
+    required String text,
+  }) async {
+    sentMessages.add((characterId, text));
+  }
+
   int messageSubscriptions = 0;
   List<AiMessage> messages = const [];
   int shares = 0;
@@ -240,6 +249,22 @@ void main() {
     await tester.tap(find.text('Open chat'));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('custom character chat submits from the keyboard send action', (
+    tester,
+  ) async {
+    await open(tester);
+    final field = find.byType(TextField);
+    expect(
+      tester.widget<TextField>(field).textInputAction,
+      TextInputAction.send,
+    );
+    await tester.enterText(field, 'Hello Eric');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pumpAndSettle();
+    expect(repository.sentMessages, [('custom', 'Hello Eric')]);
+    expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+  });
 
   testWidgets(
     'photo chat keeps bubbles and input translucent with readable text',

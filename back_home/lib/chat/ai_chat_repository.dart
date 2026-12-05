@@ -229,9 +229,8 @@ class AiChatRepository {
         id: doc.id,
         name: name,
         personality: personality,
-        introduction:
-            'Hi, I’m $name. I’m here whenever you would like to talk.',
-        preview: 'Custom companion ready to chat.',
+        introduction: personality.trim(),
+        preview: personality.trim(),
         colorValue: AiCharacter.customColorValue,
         iconCodePoint: AiCharacter.customIconCodePoint,
         isCustom: true,
@@ -247,6 +246,17 @@ class AiChatRepository {
       batch.set(doc, {
         ...character.toFirestore(),
         'createdAt': FieldValue.serverTimestamp(),
+      });
+
+      // The stored introduction is the opening bubble on both chat surfaces.
+      // Commit its inbox activity with the character so it immediately sorts
+      // above older chats without requiring a first user message.
+      batch.set(_userRef.collection('aiChats').doc(doc.id), {
+        'characterId': doc.id,
+        'lastMessage': character.introduction,
+        'updatedAt': FieldValue.serverTimestamp(),
+        'isHidden': false,
+        'userMessageCount': 0,
       });
 
       // A private character never leaves the author's own subcollection, which

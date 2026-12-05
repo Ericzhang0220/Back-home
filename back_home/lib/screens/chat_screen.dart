@@ -1068,6 +1068,9 @@ class _AiContactsPage extends StatelessWidget {
               final aTime = aChat?.updatedAt;
               final bTime = bChat?.updatedAt;
               if (aTime != null && bTime != null) return bTime.compareTo(aTime);
+              if ((aTime != null) != (bTime != null)) {
+                return aTime != null ? -1 : 1;
+              }
               return a.name.toLowerCase().compareTo(b.name.toLowerCase());
             });
             return Column(
@@ -4480,6 +4483,7 @@ class _MessageComposer extends StatelessWidget {
               minLines: 1,
               maxLines: 3,
               enabled: !isBusy,
+              textInputAction: TextInputAction.send,
               onSubmitted: (_) => onSend(),
               decoration: InputDecoration(
                 hintText: isBusy ? 'Waiting for reply' : 'Message',

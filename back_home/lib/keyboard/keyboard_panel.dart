@@ -36,7 +36,6 @@ class CharacterKeyboard extends StatelessWidget {
     builder: (context, _) => LayoutBuilder(
       builder: (context, bounds) {
         final short = bounds.maxHeight < 285;
-        final suggestions = editing.candidates;
         final rows = editing.emoji
             ? [
                 '😊 🥰 🤍 ✨ 🌿 🌙 💕 ☀️',
@@ -119,61 +118,6 @@ class CharacterKeyboard extends StatelessWidget {
                             ],
                           ),
                         ),
-                      if (editing.pinyin.isNotEmpty)
-                        SizedBox(
-                          height: short ? 31 : 39,
-                          child: Row(
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                ),
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 85,
-                                  ),
-                                  child: Text(
-                                    editing.pinyin,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontFamilyFallback: ['ChetCJK'],
-                                      color: skin.accent,
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              Expanded(
-                                child: ListView(
-                                  scrollDirection: Axis.horizontal,
-                                  children: [
-                                    for (final candidate in suggestions)
-                                      TextButton(
-                                        onPressed: () {
-                                          HapticFeedback.lightImpact();
-                                          editing.choose(candidate);
-                                        },
-                                        style: TextButton.styleFrom(
-                                          foregroundColor: skin.ink,
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 10,
-                                          ),
-                                          minimumSize: const Size(30, 32),
-                                        ),
-                                        child: Text(
-                                          candidate.text,
-                                          style: const TextStyle(
-                                            fontFamilyFallback: ['ChetCJK'],
-                                            fontSize: 17,
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
                       for (var i = 0; i < rows.length; i++)
                         Expanded(
                           child: Padding(
@@ -198,7 +142,7 @@ class CharacterKeyboard extends StatelessWidget {
                                   ),
                                 for (final letter in rows[i])
                                   _key(
-                                    editing.shifted && !editing.chinese
+                                    editing.shifted
                                         ? letter.toUpperCase()
                                         : letter,
                                     flex: 10,
@@ -225,11 +169,6 @@ class CharacterKeyboard extends StatelessWidget {
                               onTap: editing.toggleSymbols,
                             ),
                             _key(
-                              editing.chinese ? 'ZH' : 'EN',
-                              flex: 11,
-                              onTap: editing.toggleLanguage,
-                            ),
-                            _key(
                               'Emoji',
                               icon: editing.emoji
                                   ? Icons.abc_rounded
@@ -238,12 +177,7 @@ class CharacterKeyboard extends StatelessWidget {
                               onTap: editing.toggleEmoji,
                             ),
                             _key('space', flex: 42, onTap: editing.space),
-                            _key(
-                              editing.chinese ? '，' : ',',
-                              flex: 9,
-                              onTap: () =>
-                                  editing.key(editing.chinese ? '，' : ','),
-                            ),
+                            _key(',', flex: 9, onTap: () => editing.key(',')),
                             _key(
                               actionLabel,
                               icon: actionLabel == 'Send'

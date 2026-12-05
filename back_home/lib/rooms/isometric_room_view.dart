@@ -1161,64 +1161,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
     _registerRoomTapSurface(windowSeatBase, _RoomTapTarget.desk);
 
     _addRadiator(scene, roomDepth);
-    final deskAccessoriesStart = scene.children.length;
-
-    final laptopBase = _box(
-      width: 0.64,
-      height: 0.05,
-      depth: 0.42,
-      color: const Color(0xFFB8AFA7),
-    )..position.setValues(2.55, 0.9, -roomDepth / 2 + 0.38);
-    scene.add(laptopBase);
-
-    final laptopScreen =
-        _box(
-            width: 0.62,
-            height: 0.4,
-            depth: 0.04,
-            color: const Color(0xFF272324),
-          )
-          ..position.setValues(2.55, 1.12, -roomDepth / 2 + 0.29)
-          ..rotation.x = -0.35;
-    scene.add(laptopScreen);
-
-    final screenGlow = _box(
-      width: 0.5,
-      height: 0.28,
-      depth: 0.01,
-      color: const Color(0xFFB8705C),
-    )..position.setValues(2.55, 1.12, -roomDepth / 2 + 0.26);
-    scene.add(screenGlow);
-
-    _addDeskAccessories(scene, roomDepth);
-
-    final frame = _box(
-      width: 0.55,
-      height: 0.82,
-      depth: 0.06,
-      color: const Color(0xFFC3B9AE),
-    )..position.setValues(0.7, 1.18, -roomDepth / 2 + 0.43);
-    scene.add(frame);
-
-    final candle =
-        three.Mesh(
-            three.CylinderGeometry(0.09, 0.09, 0.16, 14),
-            three.MeshPhongMaterial.fromMap({
-              'color': _hex(const Color(0xFFD5CCC0)),
-            }),
-          )
-          ..position.setValues(1.45, 0.92, -roomDepth / 2 + 0.38)
-          ..castShadow = true;
-    scene.add(candle);
-
-    // Match visible accessories instead of covering the lower window with a
-    // tall invisible desk box. The radio's own target keeps its separate action.
-    for (final accessory in scene.children.skip(deskAccessoriesStart)) {
-      if (_resolveRoomTapTarget(accessory) != null) {
-        continue;
-      }
-      _registerRoomTapSurface(accessory, _RoomTapTarget.desk);
-    }
+    _addDeskStool(scene, roomDepth);
 
     final pendantZ = -roomDepth / 2 + 3.1;
     final pendantStem = _box(
@@ -2065,120 +2008,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
     )..position.setValues(x, y, z);
   }
 
-  void _addDeskAccessories(three.Scene scene, double roomDepth) {
-    final deskZ = -roomDepth / 2 + 0.36;
-
-    for (var index = 0; index < 5; index += 1) {
-      final book =
-          _box(
-              width: 0.09,
-              height: 0.54 + index * 0.02,
-              depth: 0.34,
-              color: index.isEven
-                  ? const Color(0xFFCDBFAF)
-                  : const Color(0xFFAEB8B6),
-            )
-            ..position.setValues(-1.2 + index * 0.11, 1.03, deskZ + 0.02)
-            ..rotation.z = -0.08 + index * 0.025;
-      scene.add(book);
-    }
-
-    final penCup =
-        three.Mesh(
-            three.CylinderGeometry(0.13, 0.15, 0.34, 14),
-            three.MeshPhongMaterial.fromMap({
-              'color': _hex(const Color(0xFFC0B9AF)),
-            }),
-          )
-          ..position.setValues(0.95, 1.08, deskZ)
-          ..castShadow = true;
-    scene.add(penCup);
-
-    for (final pen in const [
-      (x: 0.9, color: Color(0xFFB8775D), angle: -0.22),
-      (x: 1.0, color: Color(0xFF43524B), angle: 0.18),
-    ]) {
-      final mesh =
-          _box(width: 0.035, height: 0.5, depth: 0.035, color: pen.color)
-            ..position.setValues(pen.x, 1.38, deskZ)
-            ..rotation.z = pen.angle;
-      scene.add(mesh);
-    }
-
-    final radioBody = _box(
-      width: 0.68,
-      height: 0.34,
-      depth: 0.24,
-      color: const Color(0xFF8FA092),
-      x: 1.52,
-      y: 1.06,
-      z: deskZ,
-    );
-    scene.add(radioBody);
-    _registerRoomTapSurface(radioBody, _RoomTapTarget.radio);
-
-    // Invisible hit box around the radio so tapping it opens the music picker.
-    // A touch larger than the body; normal depth ordering still applies.
-    _addRoomTapTarget(
-      scene,
-      target: _RoomTapTarget.radio,
-      width: 0.92,
-      height: 0.6,
-      depth: 0.5,
-      x: 1.52,
-      y: 1.12,
-      z: deskZ + 0.05,
-    );
-
-    final radioDial =
-        three.Mesh(
-            three.CylinderGeometry(0.085, 0.085, 0.035, 18),
-            three.MeshPhongMaterial.fromMap({
-              'color': _hex(const Color(0xFF53645C)),
-            }),
-          )
-          ..position.setValues(1.28, 1.06, deskZ + 0.14)
-          ..rotation.x = math.pi / 2
-          ..castShadow = true;
-    scene.add(radioDial);
-    _registerRoomTapSurface(radioDial, _RoomTapTarget.radio);
-
-    for (var index = 0; index < 3; index += 1) {
-      final grille = _box(
-        width: 0.24,
-        height: 0.02,
-        depth: 0.018,
-        color: const Color(0xFFC9C0B4),
-        x: 1.66,
-        y: 1.13 - index * 0.08,
-        z: deskZ + 0.14,
-      );
-      scene.add(grille);
-      _registerRoomTapSurface(grille, _RoomTapTarget.radio);
-    }
-
-    final tray =
-        _box(
-            width: 0.76,
-            height: 0.06,
-            depth: 0.32,
-            color: const Color(0xFFC9B8A4),
-          )
-          ..position.setValues(2.06, 0.96, deskZ + 0.02)
-          ..rotation.y = -0.08;
-    scene.add(tray);
-
-    final roundDish =
-        three.Mesh(
-            three.CylinderGeometry(0.14, 0.14, 0.04, 22),
-            three.MeshPhongMaterial.fromMap({
-              'color': _hex(const Color(0xFFD1C8BB)),
-            }),
-          )
-          ..position.setValues(2.24, 1.03, deskZ + 0.05)
-          ..castShadow = true;
-    scene.add(roundDish);
-
+  void _addDeskStool(three.Scene scene, double roomDepth) {
     final stool =
         three.Mesh(
             three.CylinderGeometry(0.34, 0.38, 0.32, 22),
@@ -2189,6 +2019,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
           ..position.setValues(0.65, 0.66, -roomDepth / 2 + 1.35)
           ..castShadow = true;
     scene.add(stool);
+    _registerRoomTapSurface(stool, _RoomTapTarget.desk);
 
     for (final x in const [0.43, 0.87]) {
       final leg = _box(
@@ -2201,6 +2032,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
         z: -roomDepth / 2 + 1.35,
       );
       scene.add(leg);
+      _registerRoomTapSurface(leg, _RoomTapTarget.desk);
     }
   }
 

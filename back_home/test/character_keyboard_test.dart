@@ -86,7 +86,6 @@ void main() {
       addTearDown(store.dispose);
       addTearDown(room.dispose);
       await store.loadForAccount('animation');
-      await tester.runAsync(PinyinLexicon.load);
       var inset = 0.0;
       await tester.pumpWidget(
         MaterialApp(
@@ -148,7 +147,6 @@ void main() {
       addTearDown(room.dispose);
       await store.loadForAccount('a');
       // Load outside the fake clock, or the cached load never finishes.
-      await tester.runAsync(PinyinLexicon.load);
       await tester.pumpWidget(
         MaterialApp(
           builder: (context, child) =>
@@ -205,7 +203,6 @@ void main() {
       addTearDown(store.dispose);
       addTearDown(room.dispose);
       await store.loadForAccount('a');
-      await tester.runAsync(PinyinLexicon.load);
       String? changed;
       String? sent;
       await tester.pumpWidget(
@@ -233,26 +230,24 @@ void main() {
         (tester.testTextInput.setClientArgs!['inputType'] as Map)['name'],
         'TextInputType.none',
       );
-      await tester.tap(find.text('EN'));
-      await tester.pump();
-      for (final key in 'nihao'.split('')) {
+      expect(find.text('EN'), findsNothing);
+      expect(find.text('ZH'), findsNothing);
+      for (final key in 'hello'.split('')) {
         await tester.tap(find.text(key));
         await tester.pump();
       }
-      expect(draft.text, 'nihao');
-      final activeKeyboard = tester.widget<CharacterKeyboard>(
-        find.byType(CharacterKeyboard),
+      expect(draft.text, 'hello');
+      expect(changed, 'hello');
+      expect(
+        tester
+            .widget<CharacterKeyboard>(find.byType(CharacterKeyboard))
+            .editing
+            .chinese,
+        isFalse,
       );
-      expect(activeKeyboard.editing.lexicon, isNotNull);
-      expect(activeKeyboard.editing.pinyin, 'nihao');
-      expect(find.text('你好'), findsOneWidget);
-      await tester.tap(find.text('你好'));
-      await tester.pump();
-      expect(draft.text, '你好');
-      expect(changed, '你好');
       await tester.tap(find.bySemanticsLabel('Send').last);
       await tester.pump();
-      expect(sent, '你好');
+      expect(sent, 'hello');
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
