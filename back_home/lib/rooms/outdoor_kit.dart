@@ -8,12 +8,14 @@ class _LitMesh {
     bool indexed = false,
     this.cutout,
     this.ground = false,
+    this.mossyRock = false,
   }) : indices = indexed ? <int>[] : null;
 
   final double wrap;
 
   /// Terrain: drawn with painted grass and rock detail over its colours.
   final bool ground;
+  final bool mossyRock;
 
   /// Alpha-tested texture for meshes of cards, such as leaf clusters.
   final three.Texture? cutout;
@@ -71,7 +73,7 @@ class _LitMesh {
         'normal',
         three.Float32BufferAttribute.fromList(_normals, 3),
       );
-      return three.Mesh(geometry, _GroundDetail.material())
+      return three.Mesh(geometry, _GroundDetail.material(mossyRock: mossyRock))
         ..frustumCulled = false;
     }
     final map = cutout;
@@ -434,7 +436,7 @@ class _GroundDetail {
   static const int _size = 512;
   static final Uint8List _pixels = _paint();
 
-  static three.ShaderMaterial material() {
+  static three.ShaderMaterial material({bool mossyRock = false}) {
     final texture =
         three.DataTexture(
             three.Uint8Array.fromList(_pixels),
@@ -467,7 +469,9 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * world;
 }
 ''',
-      'fragmentShader': '''
+      'fragmentShader':
+          '''
+${mossyRock ? '#define MOSSY_ROCK' : ''}
 uniform sampler2D uDetail;
 varying vec3 vColor;
 varying vec3 vWorld;
@@ -492,10 +496,23 @@ void main() {
   vec2 side = abs(n.x) > abs(n.z) ? vWorld.zy : vWorld.xy;
   float stone = texture2D(uDetail, side / 3.4).g * 0.6
               + texture2D(uDetail, turned / 8.0).g * 0.4;
+#ifdef MOSSY_ROCK
+  // Broken mineral bands and runoff on the walls. The caps catch a
+  // patchwork of moss which trails over chipped edges and into seams.
+  float grit = texture2D(uDetail, side / 1.47).g;
+  float stain = texture2D(uDetail, side * vec2(0.48, 0.14)).g;
+  float mineral = clamp(0.55 * stone + 0.25 * grit + 0.2 * stain, 0.22, 0.8);
+  float mask = n.y + (stain - 0.5) * 1.25 + (grass - 0.5) * 1.4;
+  float moss = smoothstep(0.38, 0.84, mask);
+  vec3 rockTone = vec3(1.0 + (mineral - 0.5) * 3.2);
+  vec3 mossTone = vec3(0.65, 0.91, 0.23) * (0.32 + 1.42 * grass);
+  vec3 c = vColor * mix(rockTone, mossTone, moss * 0.88);
+#else
   float rock = smoothstep(0.82, 0.58, n.y);
   float detail = mix(grass, stone, rock) - 0.5;
   float strength = mix(0.75, 0.95, rock) * smoothstep(60.0, 5.0, dist);
   vec3 c = vColor * (1.0 + detail * strength);
+#endif
   gl_FragColor = vec4(toScreen(max(c, 0.0)), 1.0);
 }
 ''',

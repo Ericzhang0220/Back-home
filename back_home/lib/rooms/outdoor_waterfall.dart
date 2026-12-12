@@ -1,10 +1,7 @@
 part of 'outdoor_landscape.dart';
 
-/// A jungle gorge: the house looks across a turquoise pool at a broad
-/// waterfall pouring off a mossy cliff, with side ribbons, mist and dense
-/// canopy framing the walls. On the right the wall gives way to a rock sill:
-/// the pool drifts toward it and spills over into a lower valley. Nothing
-/// stands in the line of sight.
+/// Forested gorge with stepped falls, a plunge pool and a spillway
+/// into a lower valley to the right of the window.
 class _WaterfallScene extends OutdoorScene {
   _WaterfallScene(super.wallZ) : super._();
 
@@ -219,21 +216,21 @@ class _WaterfallScene extends OutdoorScene {
         (0.25 + 0.75 * _smoothstep(0.35, 0.8, ny));
     color = _Rgb.lerp(
       color,
-      _Rgb.lerp(const _Rgb.hex(0x3F6E28), const _Rgb.hex(0x6E9A35), fine),
+      _Rgb.lerp(const _Rgb.hex(0x364F38), const _Rgb.hex(0x627649), fine),
       moss,
     );
     // Jungle floor on top of the cliffs and on the rim by the house.
     final top = math.max(_smoothstep(8, 9.5, h), _smoothstep(-1.4, -0.6, h));
     color = _Rgb.lerp(
       color,
-      _Rgb.lerp(const _Rgb.hex(0x3E6B26), const _Rgb.hex(0x5E8C2E), fine),
+      _Rgb.lerp(const _Rgb.hex(0x355E3A), const _Rgb.hex(0x608346), fine),
       top * _smoothstep(0.55, 0.8, ny),
     );
     // The lower valley is forest floor and wet rock, not pool bed.
     final valley = _valley(u, v);
     color = _Rgb.lerp(
       color,
-      _Rgb.lerp(const _Rgb.hex(0x3E6B26), const _Rgb.hex(0x557F2C), fine),
+      _Rgb.lerp(const _Rgb.hex(0x355E3A), const _Rgb.hex(0x557F2C), fine),
       valley * _smoothstep(0.6, 0.85, ny),
     );
     // Pale sunlit stones and gravel at the waterline.
@@ -254,7 +251,7 @@ class _WaterfallScene extends OutdoorScene {
     _buildFalls();
     final foliage = _LitMesh(wrap: 0.45);
     final solids = _LitMesh(wrap: 0.15);
-    _buildRocks(solids);
+    _buildRocks(solids, foliage);
     _buildJungle(foliage, solids);
     _addMesh(solids);
     _addMesh(foliage);
@@ -270,11 +267,12 @@ class _WaterfallScene extends OutdoorScene {
     // image refreshes often, so the falls keep pouring in their reflection.
     final pool = _MirrorWater(
       level: _water,
-      waveStrength: 1.1,
+      waveStrength: 1.35,
+      waveScale: 1.25,
       refreshSeconds: 0.08,
     );
-    const footU = (_fallLeft + _fallRight) / 2;
-    const footV = _lipV - 1.5;
+    final footU = _drops.last.u;
+    final footV = _drops.last.v - 1.2;
     pool.sheet(
       uMin: -18,
       uMax: 18,
@@ -289,12 +287,12 @@ class _WaterfallScene extends OutdoorScene {
           u > _lipU + 0.7 && _sillBand(u, v) > 0 ? _water + 1 : height(u, v),
       at: (u, v, depth) {
         final churn =
-            _smoothstep(_lipV - 8, _lipV - 1.5, v) *
-            (1 - _smoothstep(1, 5, math.max(0, (u - footU).abs() - 6)));
+            _smoothstep(footV - 6, footV, v) *
+            (1 - _smoothstep(1, 5, math.max(0, (u - footU).abs() - 3.7)));
         // Pushed out from the foot of the falls...
-        final du = u - footU;
-        final dv = footV - v;
-        final away = math.sqrt(du * du + dv * dv) + 0.001;
+        final du = (u - footU) * 0.08;
+        final dv = math.max(3.0, footV - v);
+        final away = math.sqrt(du * du + dv * dv);
         // Eased off right at the foot, where the directions all meet.
         final push = 1.4 * churn * _smoothstep(0.5, 4, away);
         // ...then drawn across to the outlet, quickening near the sill.
@@ -309,14 +307,14 @@ class _WaterfallScene extends OutdoorScene {
         return (
           flowX: du / away * push + ou / toOutlet * pull,
           flowZ: dv / away * push - ov / toOutlet * pull,
-          foam: churn * 0.95 + shallow * 0.35 + lip * 0.35,
+          foam: churn * 0.36 + shallow * 0.35 + lip * 0.35,
           tint: _Rgb.lerp(
             _Rgb.lerp(
-              const _Rgb.hex(0x2E9C98),
-              const _Rgb.hex(0x1F6F78),
+              const _Rgb.hex(0x286F72),
+              const _Rgb.hex(0x255464),
               _smoothstep(10, 24, v),
             ),
-            const _Rgb.hex(0x6DBCA8),
+            const _Rgb.hex(0x58978D),
             shallow,
           ),
         );
@@ -325,181 +323,103 @@ class _WaterfallScene extends OutdoorScene {
     _addWater(pool);
   }
 
+  // Each shelf feeds the next drop. Coordinates are the centre of the
+  // crest, its height and the height of the receiving pool.
+  static const _drops = [
+    (
+      u: 1.6,
+      v: _lipV,
+      top: _plateau + 0.12,
+      bottom: 5.3,
+      width: 2.2,
+      drift: -0.5,
+    ),
+    (u: 0.4, v: 31.6, top: 5.3, bottom: 2.5, width: 4.6, drift: -0.2),
+    (u: -1.75, v: 29.4, top: 2.5, bottom: 0.55, width: 4.8, drift: -0.15),
+    (u: 2.1, v: 29.7, top: 2.5, bottom: 0.55, width: 2.4, drift: -0.1),
+    (u: -0.32, v: 27.1, top: 0.55, bottom: _water, width: 7.65, drift: 0.0),
+  ];
+
   void _buildFalls() {
-    final falls = _FlowMesh(speed: 1.6);
-    const top = _plateau + 0.12;
-    const drop = top - _water;
-    const curtainStart = 0.22; // share of the ribbon that runs over the lip
-    const width = _fallRight - _fallLeft;
-    const footU = (_fallLeft + _fallRight) / 2;
-    const footV = _lipV - 1.6;
-
-    // Where the curtain is at height share k of its fall, for a lip that
-    // juts and recedes a little along its length.
-    double throwAt(double u, double k) {
-      final jut = (_fbm(u * 0.35 + 5, 2.0) - 0.5) * 0.9;
-      return _lipV - (1.3 + jut) * _smoothstep(0, 0.45, k) - 0.25 * k;
-    }
-
-    // Main curtain: slides across the plateau, bows over the lip and falls,
-    // widening slightly toward the pool. A front veil, thinner and faster to
-    // tear, hangs just ahead of it so the water has depth.
-    for (final layer in const [
-      (offset: 0.0, seed: 0.0, opacity: 0.94, spread: 1.2, rows: 64, cols: 72),
-      (offset: 0.4, seed: 37.0, opacity: 0.5, spread: 1.6, rows: 44, cols: 56),
-    ]) {
-      final veil = layer.offset > 0;
-      falls.ribbon(layer.rows, layer.cols, (s, t) {
-        final double v;
-        final double y;
-        final double along;
-        final double k;
-        final spread = s < curtainStart
-            ? 0.0
-            : (s - curtainStart) * layer.spread;
-        final u = _fallLeft - spread + t * (width + spread * 2);
-        if (s < curtainStart) {
-          final a = s / curtainStart;
-          k = 0;
-          v = _lipV + 7 * (1 - a);
-          y = top;
-          along = -(1 - a) * 7;
-        } else {
-          k = (s - curtainStart) / (1 - curtainStart);
-          // The last stretch bellies out as the water meets the pool, and
-          // runs on below the surface so no edge shows where they meet.
-          final splay = math.pow(_smoothstep(0.82, 1, k), 2) * 0.9;
-          v = throwAt(u, k) - layer.offset * _smoothstep(0, 0.3, k) - splay;
-          y = top - (drop + 0.35) * math.pow(k, 1.15);
-          along = _FlowMesh.fallAlong(drop * math.pow(k, 1.15));
-        }
-        final edge = math.min(t, 1 - t);
+    final falls = _FlowMesh(speed: 2.25);
+    for (final (i, drop) in _drops.indexed) {
+      final depth = drop.top - drop.bottom;
+      final reach = 0.49 * math.sqrt(depth);
+      final finalDrop = drop.bottom == _water;
+      final apron = finalDrop ? 3.1 : 1.15;
+      final seed = i * 9.27;
+      double lip(double t) =>
+          drop.v +
+          0.75 * math.pow(t - 0.5, 2) +
+          0.26 * (_valueNoise(t * 5 + seed, 3.7) - 0.5);
+      // A shallow run-in turning continuously into a ballistic arc. Tuck
+      // the end under the receiving surface, behind the breaking foam.
+      falls.ribbon(39, 54, (s, t) {
+        final k = (s - 0.22) / 0.78;
+        final fall = math.max(0.0, k);
+        final run = math.min(0.0, k) * 8;
+        final x = (t - 0.5) * drop.width;
+        final u = drop.u + x * (1 + 0.10 * fall * fall) + drop.drift * fall;
+        final ripple = _fbm(x * 1.8 + seed, 0.9) - 0.5;
+        final y = drop.top - (depth + 0.16) * fall * fall + ripple * 0.11;
+        final v = lip(t) - run - (reach + ripple * 0.55) * fall;
+        final roll = 1 - _smoothstep(0.0, 0.24, k.abs());
+        final aeration = _smoothstep(0.67, 1, k);
         return (
           x: _worldX(u),
           y: y,
           z: _worldZ(v),
-          along: along,
-          across: u + layer.seed,
-          // Darker, glassier water in the thin outer strands.
+          along: run + _FlowMesh.fallAlong(drop.top - y) + seed,
+          across: x + seed,
           base: _Rgb.lerp(
-            const _Rgb.hex(0x9CC0C4),
-            const _Rgb.hex(0x5E8890),
-            1 - _smoothstep(0, 0.12, edge),
+            const _Rgb.hex(0x456984),
+            const _Rgb.hex(0x84B6CD),
+            roll + ripple * 0.55 + aeration,
           ),
-          opacity: veil
-              ? layer.opacity * _smoothstep(0, 0.25, k)
-              : layer.opacity,
-          foamBias: s < curtainStart
-              ? 0.0
-              : 0.08 + 0.7 * _smoothstep(0.7, 0.95, k) + (veil ? 0.1 : 0),
-          edge: _smoothstep(0, veil ? 0.3 : 0.1, edge) * (veil ? 0.7 : 1),
+          opacity: 0.99,
+          foamBias: 0.27 * roll + 0.29 * aeration + ripple * 0.25,
+          edge: _smoothstep(0, 0.24, math.min(t, 1 - t) * drop.width),
         );
       });
-    }
 
-    double baseV(double u) => throwAt(u, 1) - 0.9;
-
-    // Churn spreading over the pool beyond the boil: streaks laid round the
-    // foot in arc length, broken up so they don't read as rings.
-    falls.ribbon(14, 40, (s, t) {
-      final r = 0.3 + s * 0.7;
-      final a = t * math.pi;
-      final u = footU + math.cos(a) * (width / 2 + 3) * r;
-      final v = footV - math.sin(a) * 5.5 * r;
-      return (
-        x: _worldX(u),
-        y: _water + 0.04,
-        z: _worldZ(v),
-        along: r * 7 + _fbm(u * 0.4, v * 0.4) * 3,
-        across: a * (width / 2 + 3) * 1.3 + r * 5,
-        base: const _Rgb.hex(0xBFDCDA),
-        opacity: 0.85 * (1 - _smoothstep(0.55, 1, r)),
-        foamBias: 0.45 * (1 - _smoothstep(0.35, 0.9, r)),
-        edge: 1 - _smoothstep(0.4, 1, r),
-      );
-    });
-
-    // Where the curtain strikes the pool it is buried in a boil: a low,
-    // ragged mound of white water heaped against its foot, highest where the
-    // water lands and slumping out across the pool. It starts behind the
-    // curtain's base, so the two never meet at a line.
-    falls.ribbon(18, 64, (s, t) {
-      final u = _fallLeft - 1.6 + t * (width + 3.2);
-      // Heaped highest where the water lands, in lumps along the foot.
-      final heap =
-          1.1 +
-          _fbm(u * 0.45 + 3, 8.0) * 1.2 +
-          (_valueNoise(u * 1.1 + 5, s * 3 + 2) - 0.5) * 0.6 * (1 - s);
-      final reach = 3.2 + _fbm(u * 0.3 + 9, 2.0) * 2.4;
-      final out = math.pow(s, 1.25) * reach;
-      final v = baseV(u) + 0.6 - out;
-      final rise = math.pow(1 - _smoothstep(0, 1, s), 1.7);
-      final edge = math.min(t, 1 - t);
-      return (
-        x: _worldX(u),
-        y: _water + 0.03 + heap * rise,
-        z: _worldZ(v),
-        along: out * 1.6,
-        across: u * 1.9 + 51,
-        base: const _Rgb.hex(0xE2EEEE),
-        opacity: 1.0 - _smoothstep(0.55, 1, s),
-        foamBias: 0.6 - 0.3 * s,
-        // Torn along its crest as well as its sides and outer rim, so it
-        // reads as tumbling foam rather than a solid heap.
-        edge:
-            _smoothstep(0, 0.12, edge) *
-            _smoothstep(0.0, 0.3, s) *
-            (1 - _smoothstep(0.5, 1, s)),
-      );
-    });
-
-    // Spray: a thin, torn veil thrown up and out from the foot, densest low
-    // down, so the lowest metres of the curtain are seen through it.
-    falls.ribbon(16, 48, (s, t) {
-      final u = _fallLeft - 1.2 + t * (width + 2.4);
-      final lean = 0.6 + s * 2.6;
-      final edge = math.min(t, 1 - t) * 5;
-      return (
-        x: _worldX(u),
-        y: _water + 0.3 + s * 4.5,
-        z: _worldZ(baseV(u) - lean),
-        along: s * 5,
-        across: u * 1.4 + 11,
-        base: const _Rgb.hex(0xE4EFEF),
-        opacity: 0.75 * math.pow(1 - s, 1.2),
-        foamBias: 0.9,
-        edge: math.min(edge, 1.0) * (1 - s * 0.8),
-      );
-    });
-
-    // Narrow side ribbons down the cliff, like the second reference.
-    for (final ribbon in const [
-      (u: -10.5, width: 1.3, from: 0.15),
-      (u: 8.2, width: 0.9, from: 0.3),
-    ]) {
-      // Each row hangs just off the rock face at its height.
-      final faceAt = [
-        for (var row = 0; row < 36; row += 1)
-          _faceV(
-            ribbon.u,
-            top - drop * (ribbon.from + row / 35 * (1 - ribbon.from)),
-          ),
-      ];
-      falls.ribbon(36, 8, (s, t) {
-        final k = ribbon.from + s * (1 - ribbon.from);
-        final u = ribbon.u + (t - 0.5) * ribbon.width * (1 + k * 0.6);
+      // Water churns out into a low, scalloped apron. Above it, two
+      // offset fans of spray break at different heights and depths.
+      final span = drop.width * 1.1 + 1.1;
+      falls.ribbon(12, 50, (s, t) {
+        final u = drop.u + drop.drift + (t - 0.5) * span * (1 + s * 0.18);
+        final out = s * apron * (0.9 + _fbm(u, seed) * 0.3);
         return (
           x: _worldX(u),
-          y: top - drop * k,
-          z: _worldZ(faceAt[(s * 35).round()]),
-          along: _FlowMesh.fallAlong(drop * (k - ribbon.from)),
-          across: u * 2.2,
-          base: const _Rgb.hex(0x8EB6BA),
-          opacity: 0.85,
-          foamBias: 0.2 + 0.4 * _smoothstep(0.85, 1, k),
-          edge: _smoothstep(0, 0.3, math.min(t, 1 - t)),
+          y: drop.bottom + 0.04 + (1 - s) * (0.03 + 0.11 * _fbm(u, out * 3)),
+          z: _worldZ(lip(t) - reach - 0.18 - out),
+          along: s * apron + seed,
+          across: u + s * 0.13,
+          base: const _Rgb.hex(0x80B2C2),
+          opacity: 1 - _smoothstep(0.12, 1, s),
+          foamBias: 0.48 - s * 0.4,
+          edge: _smoothstep(0, 0.15, math.min(t, 1 - t)) * (1 - s),
         );
-      });
+      }, spray: true);
+      for (final layer in [0, 1]) {
+        falls.ribbon(10, 54, (s, t) {
+          final u = drop.u + drop.drift + (t - 0.5) * span * (1 + s * 0.12);
+          final heap = _fbm(u * 1.48 + seed, layer * 3.0);
+          final rise = (finalDrop ? 1.58 : 0.96) * (0.15 + 1.4 * heap);
+          return (
+            x: _worldX(u),
+            y: drop.bottom + s * rise - (finalDrop ? 0.06 : 0),
+            z: _worldZ(lip(t) - reach - 0.15 - layer * 0.29 - s * 0.32),
+            along: s * rise + seed,
+            across: u + layer * 5.71,
+            base: const _Rgb.hex(0xFFFFFF),
+            opacity:
+                (1 - _smoothstep(0.76, 1, s)) *
+                _smoothstep(0, 0.13, math.min(t, 1 - t)),
+            foamBias: 0,
+            edge: 1 - _smoothstep(0, 0.95, s),
+          );
+        }, spray: true);
+      }
     }
 
     // Outlet: the pool slides to the sill, pours over the drop as a rocky
@@ -533,25 +453,6 @@ class _WaterfallScene extends OutdoorScene {
       );
     });
     _addFlow(falls);
-  }
-
-  /// Depth at which the back wall at [u] stands at height [y], less a
-  /// little so water running down it clears the rock.
-  double _faceV(double u, double y) {
-    var v = _lipV + 4;
-    while (v > _lipV - 12 && height(u, v) > y) {
-      v -= 0.05;
-    }
-    // Clear the knobs just either side of the line too.
-    var clear = v;
-    for (final du in const [-0.4, 0.4]) {
-      var w = v;
-      while (w > _lipV - 12 && height(u + du, w) > y) {
-        w -= 0.05;
-      }
-      clear = math.min(clear, w);
-    }
-    return clear - 0.3;
   }
 
   // --- Mist ------------------------------------------------------------------
@@ -614,7 +515,7 @@ class _WaterfallScene extends OutdoorScene {
         i < _mistCount - 3
             ? (
                 u: _fallLeft + random.nextDouble() * (_fallRight - _fallLeft),
-                v: _lipV - 1.8 - random.nextDouble() * 2.5,
+                v: _drops.last.v - 1.1 - random.nextDouble() * 1.6,
                 y: _water + 0.3,
                 size: 3.0 + random.nextDouble() * 3.0,
               )
@@ -645,7 +546,7 @@ class _WaterfallScene extends OutdoorScene {
       final size = origin.size * (0.7 + life * 0.8);
       sprite.scale.setValues(size, size * 0.75, 1);
       (sprite.material as three.MeshBasicMaterial).opacity =
-          0.32 * math.sin(math.pi * life) * _mistLevel;
+          0.22 * math.sin(math.pi * life) * _mistLevel;
     }
   }
 
@@ -678,246 +579,352 @@ class _WaterfallScene extends OutdoorScene {
 
   // --- Rocks and jungle ------------------------------------------------------
 
-  void _buildRocks(_LitMesh solids) {
+  @override
+  double get _hazeScale => 0.32;
+
+  void _buildRocks(_LitMesh solids, _LitMesh foliage) {
     final random = math.Random(0x80C5);
-    final unit = _unitIcosahedron(2);
-    // Gathered under the left-hand wall, where they've fallen from it, and
-    // thinning out toward the middle of the pool, which stays open.
-    for (var i = 0; i < 90; i += 1) {
-      final v = 7 + random.nextDouble() * (_lipV - 9);
-      var foot = -2.0;
-      while (foot > -24 && _cliff(foot, v) < 0.15) {
-        foot -= 0.25;
-      }
-      final out = math.pow(random.nextDouble(), 1.7) * 7.5;
-      final u = foot + 0.4 + out;
-      if (u > -3.5 || _cliff(u, v) > 0.4 || height(u, v) < _water - 1.6) {
-        continue;
-      }
-      // Larger, blockier stones hard under the wall, smaller ones further out.
-      final bank = 1 - _smoothstep(0.5, 6, out);
-      final size =
-          0.22 + math.pow(random.nextDouble(), 1.8) * (0.35 + bank * 0.8);
-      final colour = _Rgb.lerp(
-        const _Rgb.hex(0x7A7064),
-        const _Rgb.hex(0x56504A),
-        random.nextDouble(),
-      );
-      final pieces = 1 + random.nextInt(3);
-      for (var p = 0; p < pieces; p += 1) {
-        final angle = random.nextDouble() * math.pi * 2;
-        final reach = p == 0 ? 0.0 : size * (0.9 + random.nextDouble() * 0.6);
-        final pu = u + math.cos(angle) * reach;
-        final pv = v + math.sin(angle) * reach;
-        final piece = p == 0 ? size : size * (0.25 + random.nextDouble() * 0.3);
-        // In the pool, stones stand in the shallows and break the surface.
-        final ground = math.max(height(pu, pv), _water - piece * 0.22);
-        _addBoulder(
+    final rocks = _LitMesh(
+      wrap: 0.16,
+      ground: true,
+      indexed: true,
+      mossyRock: true,
+    );
+    final shape = math.Random(0xACED);
+    final plants = math.Random(0xEA40);
+    double rand() => random.nextDouble();
+
+    // Outcrops extend down into the bed, even on the near slopes. Tops
+    // are also planting sites, so a shrub never floats off a steep face.
+    void block(
+      double u,
+      double v,
+      double top,
+      double rx,
+      double rz, {
+      double shrub = 0,
+      double tree = 0,
+      bool wet = false,
+    }) {
+      final x = _worldX(u);
+      final z = _worldZ(v);
+      final tone = _Rgb.lerp(
+        const _Rgb.hex(0x5C6466),
+        const _Rgb.hex(0x7C7B78),
+        _smoothstep(-4, 10, top) * 0.78 + rand() * 0.22,
+      ).scale((wet ? 0.70 : 0.93) + rand() * 0.17);
+      _outcrop(rocks, shape, x, z, top, rx, rz, tone);
+      if (tree > 0) {
+        _addBroadleaf(
+          foliage,
           solids,
-          unit,
-          random,
-          _worldX(pu),
-          ground,
-          _worldZ(pv),
-          piece,
-          colour.scale(0.92 + random.nextDouble() * 0.14),
-          // Worn smooth in the current; blockier where they fell from above.
-          worn: p == 0 ? 1 - bank * 0.7 : 0.8,
-          // Fallen blocks keep crisp faces.
-          faceted: p == 0 && bank > 0.6,
+          plants,
+          x,
+          top - 0.22,
+          z,
+          tree,
+          _jungle[plants.nextInt(_jungle.length)],
+          birchChance: 0,
+          tallChance: 0,
         );
       }
-    }
-  }
-
-  /// A boulder: a lumpy, flattened stone with a few cleaved faces, set down
-  /// into the ground at [baseY] rather than resting on it.
-  void _addBoulder(
-    _LitMesh mesh,
-    List<double> unit,
-    math.Random random,
-    double x,
-    double baseY,
-    double z,
-    double size,
-    _Rgb colour, {
-    required double worn,
-    bool faceted = false,
-  }) {
-    final sx = size * (0.95 + random.nextDouble() * 0.5);
-    final sy = size * (0.42 + random.nextDouble() * 0.3);
-    final sz = size * (0.7 + random.nextDouble() * 0.35);
-    final yaw = random.nextDouble() * math.pi * 2;
-    final c = math.cos(yaw);
-    final sn = math.sin(yaw);
-    final seed = random.nextDouble() * 60;
-    // Cleavage planes: flat faces where the stone split. Worn stones keep
-    // fewer and shallower ones, with the edges softened.
-    final cuts = <(double, double, double, double)>[];
-    final cutCount = 2 + random.nextInt(worn > 0.6 ? 2 : 5);
-    for (var k = 0; k < cutCount; k += 1) {
-      final theta = random.nextDouble() * math.pi * 2;
-      final ny = random.nextDouble() * 1.4 - 0.4;
-      final r = math.sqrt(
-        math.max(0.0, 1 - ny.clamp(-1.0, 1.0) * ny.clamp(-1.0, 1.0)),
-      );
-      cuts.add((
-        math.cos(theta) * r,
-        ny.clamp(-1.0, 1.0),
-        math.sin(theta) * r,
-        0.55 + random.nextDouble() * 0.25 + worn * 0.12,
-      ));
-    }
-    final round = 0.55 + worn * 0.35;
-
-    (double, double, double) shape(double dx, double dy, double dz) {
-      final lump =
-          1 +
-          ((_fbm(dx * 1.4 + seed, dy * 1.4 + dz * 1.1 - seed) - 0.5) * 0.55 +
-              (_fbm(dx * 3.7 - seed, dz * 3.7 + dy * 2.3) - 0.5) * 0.18);
-      var px = dx * lump;
-      var py = dy * lump;
-      var pz = dz * lump;
-      for (final (nx, ny, nz, o) in cuts) {
-        final d = px * nx + py * ny + pz * nz;
-        if (d > o) {
-          // Pushed back onto the plane, mostly: worn stones keep a rounded
-          // edge where the face meets the rest.
-          final over = (d - o) * round;
-          px -= over * nx;
-          py -= over * ny;
-          pz -= over * nz;
-        }
-      }
-      // A flat underside, settled into the bed.
-      if (py < -0.3) {
-        py = -0.3 + (py + 0.3) * 0.25;
-      }
-      return (px * sx, py * sy, pz * sz);
-    }
-
-    // Its flat base sits below the ground, so it reads as bedded, not dropped.
-    final y = baseY + sy * 0.05;
-    (double, double, double) at(double ex, double ey, double ez) {
-      final l = math.sqrt(ex * ex + ey * ey + ez * ez);
-      return shape(ex / l, ey / l, ez / l);
-    }
-
-    /// Surface normal at unit direction (dx, dy, dz), from neighbouring
-    /// points on the surface.
-    (double, double, double) smoothNormal(double dx, double dy, double dz) {
-      final (px, py, pz) = shape(dx, dy, dz);
-      var tx = -dz;
-      var tz = dx;
-      if (tx * tx + tz * tz < 1e-4) {
-        tx = 1;
-        tz = 0;
-      }
-      final tl = math.sqrt(tx * tx + tz * tz);
-      tx /= tl;
-      tz /= tl;
-      final bx = dy * tz;
-      final by = dz * tx - dx * tz;
-      final bz = -dy * tx;
-      const e = 0.05;
-      final (ax, ay, az) = at(dx + tx * e, dy, dz + tz * e);
-      final (cx, cy, cz) = at(dx + bx * e, dy + by * e, dz + bz * e);
-      return _orientedNormal(
-        ax - px,
-        ay - py,
-        az - pz,
-        cx - px,
-        cy - py,
-        cz - pz,
-        px,
-        py,
-        pz,
-      );
-    }
-
-    for (var i = 0; i < unit.length; i += 9) {
-      final corners = [
-        for (var k = 0; k < 3; k += 1)
-          (unit[i + k * 3], unit[i + k * 3 + 1], unit[i + k * 3 + 2]),
-      ];
-      final points = [for (final (dx, dy, dz) in corners) shape(dx, dy, dz)];
-      (double, double, double)? flat;
-      if (faceted) {
-        final (p0x, p0y, p0z) = points[0];
-        final (p1x, p1y, p1z) = points[1];
-        final (p2x, p2y, p2z) = points[2];
-        flat = _orientedNormal(
-          p1x - p0x,
-          p1y - p0y,
-          p1z - p0z,
-          p2x - p0x,
-          p2y - p0y,
-          p2z - p0z,
-          p0x + p1x + p2x,
-          p0y + p1y + p2y,
-          p0z + p1z + p2z,
+      if (shrub > 0) {
+        _addShrub(
+          foliage,
+          plants,
+          x,
+          top - 0.14,
+          z,
+          shrub,
+          _jungle[plants.nextInt(_jungle.length)],
         );
-      }
-      for (var k = 0; k < 3; k += 1) {
-        final (dx, dy, dz) = corners[k];
-        final (px, py, pz) = points[k];
-        final (nx, ny, nz) = flat ?? smoothNormal(dx, dy, dz);
-        // Moss on the tops, darker wet stone low down.
-        var tone = colour;
-        if (ny > 0.5) {
-          tone = _Rgb.lerp(
-            tone,
-            const _Rgb.hex(0x4E7A2C),
-            (ny - 0.5) * 1.3 * (1 - worn * 0.5),
+        for (var i = 0; i < 3; i++) {
+          final t = plants.nextDouble() * math.pi;
+          _addShrub(
+            foliage,
+            plants,
+            x + math.cos(t) * rx * 0.63,
+            top - 0.23,
+            z + math.sin(t) * rz * 0.62,
+            shrub * (0.32 + 0.35 * plants.nextDouble()),
+            _jungle[plants.nextInt(_jungle.length)],
           );
         }
-        tone = tone.scale(0.78 + 0.22 * _smoothstep(-0.35, 0.2, dy));
-        mesh.vertex(
-          x + px * c - pz * sn,
-          y + py,
-          z + px * sn + pz * c,
-          nx * c - nz * sn,
-          ny,
-          nx * sn + nz * c,
-          tone,
-          ao: 0.65 + 0.35 * (dy * 0.5 + 0.5),
+      }
+    }
+
+    // Dark, recessed stone under the overhang of each spillway.
+    for (final drop in _drops) {
+      final n = (drop.width / 0.72).ceil();
+      for (var i = 0; i <= n; i++) {
+        final x = drop.u + (i / n - 0.5) * drop.width;
+        block(
+          x,
+          drop.v + 1.99,
+          drop.top - 0.28 - rand() * 0.18,
+          0.8 + rand() * 0.23,
+          1.12,
+          wet: true,
         );
       }
     }
+
+    // Large asymmetric shoulders enclosing the high source and split ledges.
+    block(-5.9, 35.3, 16.1, 3.1, 3.0, tree: 1.05, shrub: 1.5);
+    block(-2.9, 35.2, 14.4, 2.7, 2.7, shrub: 1.2);
+    block(-1.65, 34.1, 11.7, 1.69, 1.93, tree: 0.66, shrub: 0.77);
+    block(4.8, 35, 13.4, 2.5, 2.9, shrub: 1.6);
+    block(7.6, 34, 15.6, 2.4, 3.3, tree: 1.24);
+    block(4.39, 33.3, 9.4, 1.53, 1.7, tree: 0.84, shrub: 0.86);
+    block(-1.95, 32.72, 7.85, 1.85, 1.40, shrub: 1.45);
+    block(-3.9, 31.7, 10.05, 1.64, 2.03, shrub: 1.05);
+    block(-3.76, 31.2, 4.95, 1.55, 1.1, shrub: 0.57);
+    block(4.22, 31.6, 6.53, 1.33, 1.45, shrub: 0.94);
+    block(0.89, 29.38, 2.58, 0.66, 0.78, wet: true);
+    block(4.29, 28.65, 1.87, 1.20, 1.22, wet: true);
+    block(-4.7, 28.59, 1.42, 0.88, 1.02, wet: true);
+
+    for (final side in [-1.0, 1.0]) {
+      // Buttresses pull progressively forward and descend toward the pool.
+      for (var row = 0; row < 4; row++) {
+        final v = 32.5 - row * 2.45;
+        for (var j = 0; j < 10; j++) {
+          final u = side * (5.82 + j * 1.05 + rand() * 0.45);
+          final ridge = 1.65 * math.sin(j * 0.68 + side * 1.7 + row);
+          final top = 11.4 - row * 3.64 + ridge + rand() * 2.8;
+          final radius = 1.28 + rand() * 0.81;
+          block(
+            u,
+            v + rand() * 0.9,
+            top,
+            radius,
+            1.35 + rand() * 0.96,
+            shrub: rand() < 0.34 ? 0.55 + rand() * 0.69 : 0,
+            tree: j > 0 && rand() < 0.1 ? 0.7 + rand() * 0.55 : 0,
+          );
+        }
+      }
+      // Broken banks of rock around the sides. Leave the outlet clear.
+      for (var row = 0; row < 3; row++) {
+        for (var v = 7.3; v < 29; v += 0.84 + rand() * 0.69) {
+          final u = side * (8.2 + 0.13 * v - row * 1.3 + rand() * 0.86);
+          if (side > 0 && (v - _outV).abs() < _outHalf + 0.72) continue;
+          final spur = 2.7 * math.sin(v * 0.51 + row * 0.92);
+          final top = 10.65 - row * 5.6 + spur + (rand() - 0.5) * 3.8;
+          block(
+            u,
+            v,
+            top,
+            1.32 + rand() * 0.94,
+            1.24 + rand() * 0.86,
+            shrub: rand() < 0.43 ? 0.7 + rand() * 0.7 : 0,
+            tree: rand() < 0.16 ? 0.67 + rand() * 0.55 : 0,
+          );
+        }
+      }
+      // Angular talus runs down the bank in patches, never up the walls.
+      for (var i = 0; i < 42; i++) {
+        final v = 9 + rand() * 16;
+        if (side > 0 && (v - _outV).abs() < _outHalf) continue;
+        final reach = rand() * 2.4;
+        final u = side * (6.3 + 0.09 * v - reach + math.sin(v * 0.65));
+        final size = (0.5 + rand() * 0.91) * (1 - 0.28 * reach);
+        block(
+          u,
+          v,
+          _water + size * (0.24 + rand() * 1.05),
+          size,
+          size * 0.88,
+          wet: true,
+          shrub: size > 0.98 && rand() < 0.4 ? 0.58 : 0,
+        );
+      }
+    }
+    block(1.2, 39, 15.86, 4.5, 3.3, shrub: 1.5);
+    block(2.9, 35.7, 10.28, 1.07, 1.1, tree: 0.72, shrub: 1.1);
+    block(-3.98, 30.9, 5.81, 1.44, 1.2, tree: 0.63, shrub: 0.92);
+    block(-5.8, 25.6, 2.25, 1.78, 1.84, shrub: 1.08);
+    block(4.57, 24.7, -1.62, 1.16, 1.64, shrub: 0.79);
+    block(5.75, 26.8, 4.7, 1.72, 2.13, tree: 0.83, shrub: 0.95);
+    block(-4.3, 24.1, -4.1, 1.25, 1.24, wet: true);
+    block(-3.45, 23.6, -5.04, 0.71, 0.81, wet: true);
+    block(4.68, 23.5, -4.5, 1.45, 1.42, wet: true);
+    // The near bank steps down into smaller, planted slabs.
+    for (final side in [-1.0, 1.0]) {
+      block(side * 10.9, 6.55, 6.75, 2.9, 2.15, tree: 0.95, shrub: 1.28);
+      block(side * 9.6, 6.55, 3.62, 2.12, 1.83, shrub: 1.33);
+      block(side * 8.4, 6.64, 1.42, 1.84, 1.25, shrub: 0.97);
+      block(side * 7.45, 7.95, 2.24, 1.43, 1.8, tree: 0.72, shrub: 1.07);
+      block(side * 7.27, 10.76, 4.15, 1.55, 1.54, shrub: 1.23);
+      block(side * 6.39, 10.74, 0.17, 1.72, 1.87, shrub: 0.86);
+    }
+    block(-4.88, 22.75, -2.96, 1.56, 1.15, shrub: 0.94);
+    block(-4.22, 21.6, -4.76, 1.28, 1.25);
+    block(4.65, 22.3, -3.74, 1.32, 1.34, shrub: 0.54);
+    block(4.12, 21.8, -5.18, 1.03, 1.3);
+    // Smaller, offset blocks along the exposed edges of each terrace.
+    block(-4.85, 26.7, 0.16, 0.96, 0.92, shrub: 0.78);
+    block(-4.94, 24.94, -1.35, 1.25, 1.07, shrub: 0.62);
+    block(-3.85, 23.5, -3.83, 0.82, 0.7);
+    block(-3.19, 21.25, -5.21, 0.75, 0.55);
+    block(-3.97, 20.6, -5.32, 0.59, 0.46);
+    block(3.81, 23.14, -4.72, 0.93, 0.83);
+    block(3.24, 21.88, -5.31, 0.61, 0.56);
+    block(4.34, 25.46, -0.34, 0.86, 1.33, shrub: 0.63);
+    block(4.27, 28.88, 2.01, 1.01, 1.36, shrub: 0.95);
+    block(3.55, 32.9, 9.95, 0.85, 0.81, shrub: 1.03);
+    block(2.75, 35.32, 10.41, 0.89, 0.86, shrub: 1.23);
+    block(-2.73, 31.32, 6.41, 1.15, 1.2, tree: 0.84, shrub: 0.94);
+    block(-3.12, 30.14, 3.14, 0.84, 0.67, shrub: 0.56);
+    block(-5.98, 34.52, 14.12, 1.72, 1.92, shrub: 1.1);
+    block(-4.12, 28.01, 1.18, 0.92, 0.82, shrub: 0.78);
+    block(3.67, 27.96, 1.02, 0.71, 0.77);
+    _addMesh(rocks);
   }
 
-  /// Unit normal of the plane spanned by (a, b), turned to face along
-  /// (ox, oy, oz).
-  static (double, double, double) _orientedNormal(
-    double ax,
-    double ay,
-    double az,
-    double bx,
-    double by,
-    double bz,
-    double ox,
-    double oy,
-    double oz,
+  /// Overlapping courses of stone, broad at the foot and narrower toward
+  /// the ridge. Offset the joints so they don't line up down a cliff.
+  void _outcrop(
+    _LitMesh mesh,
+    math.Random random,
+    double x,
+    double z,
+    double top,
+    double rx,
+    double rz,
+    _Rgb color,
   ) {
-    var nx = ay * bz - az * by;
-    var ny = az * bx - ax * bz;
-    var nz = ax * by - ay * bx;
-    if (nx * ox + ny * oy + nz * oz < 0) {
-      nx = -nx;
-      ny = -ny;
-      nz = -nz;
+    const bed = _floor - 0.7;
+    final span = top - bed;
+    final count = (span / (math.max(rx, rz) * 1.42)).ceil().clamp(1, 6);
+    final step = span / count;
+    for (var i = 0; i < count; i++) {
+      final crest = i == 0
+          ? top
+          : top - step * (i + random.nextDouble() * 0.32);
+      // Overlap even the lowest neighbouring crest and its tilted rim.
+      final base = top - step * (i + 1.49);
+      final warmth = _hash3((x * 3).round(), i, (z * 3).round()) - 0.5;
+      final spread = 0.91 + i * 0.084;
+      _slab(
+        mesh,
+        random,
+        x + (i == 0 ? 0 : (random.nextDouble() - 0.5) * rx * 0.46),
+        z + (i == 0 ? 0 : (random.nextDouble() - 0.5) * rz * 0.42),
+        base,
+        crest,
+        rx * spread,
+        rz * spread,
+        color.shift(warmth * 0.13).scale(1 - i * 0.075),
+      );
     }
-    final l = math.sqrt(nx * nx + ny * ny + nz * nz) + 1e-9;
-    return (nx / l, ny / l, nz / l);
+  }
+
+  /// A slab with irregular broken corners and a worn rim. The same outline
+  /// at each height keeps the vertical fracture lines continuous. A shallow
+  /// slant across the cap gives moss a broad surface to grow over.
+  void _slab(
+    _LitMesh mesh,
+    math.Random random,
+    double x,
+    double z,
+    double base,
+    double top,
+    double rx,
+    double rz,
+    _Rgb color,
+  ) {
+    final yaw = (random.nextDouble() - 0.5) * 0.72;
+    final c = math.cos(yaw), s = math.sin(yaw);
+    final span = top - base;
+    final bevel = math.min(span * 0.14, math.min(rx, rz) * 0.18);
+    final tilt = (random.nextDouble() - 0.5) * bevel * 1.5;
+    final lean = (random.nextDouble() - 0.5) * 0.32;
+    final outline = <(double, double)>[];
+    for (var side = 0; side < 4; side++) {
+      final a = side * math.pi / 2;
+      final dx = math.cos(a), dz = math.sin(a);
+      void corner(double t, double r) =>
+          outline.add((dx * r - dz * t, dz * r + dx * t));
+      final split = (random.nextDouble() - 0.5) * 0.63;
+      corner(-0.47 - random.nextDouble() * 0.38, 0.94);
+      // A recessed seam divides some faces into two offset shelves.
+      if (random.nextDouble() < 0.68) {
+        corner(split - 0.12, 1.0);
+        corner(split, 0.82);
+        corner(split + 0.08, 0.97);
+      }
+      corner(
+        0.48 + random.nextDouble() * 0.36,
+        0.90 + random.nextDouble() * 0.15,
+      );
+    }
+    final rim = outline.map((point) {
+      final (u, v) = point;
+      final dx = rx * u * c - rz * v * s, dz = rx * u * s + rz * v * c;
+      final y = top + u * tilt + (random.nextDouble() - 0.5) * bevel * 0.56;
+      final nick = bevel * (0.5 + random.nextDouble() * 0.94);
+      final inset = 0.78 + random.nextDouble() * 0.17;
+      final foot = 0.91 + random.nextDouble() * 0.24;
+      return [
+        (x + dx * foot + lean * rx, base, z + dz * foot),
+        (
+          x + dx * 1.02 + lean * rx * 0.63,
+          base + span * (0.42 + 0.25 * (foot - 1)),
+          z + dz * (0.52 + foot * 0.5),
+        ),
+        (x + dx, y - nick, z + dz),
+        (x + dx * inset, y, z + dz * inset),
+        (x, top, z),
+      ];
+    }).toList();
+
+    for (var i = 0; i < rim.length; i++) {
+      final a = rim[i], b = rim[(i + 1) % rim.length];
+      for (var k = 0; k < a.length - 1; k++) {
+        final p = a[k], q = a[k + 1], r = b[k];
+        final ax = q.$1 - p.$1, ay = q.$2 - p.$2, az = q.$3 - p.$3;
+        final bx = r.$1 - p.$1, by = r.$2 - p.$2, bz = r.$3 - p.$3;
+        final nx = ay * bz - az * by,
+            ny = az * bx - ax * bz,
+            nz = ax * by - ay * bx;
+        final length = math.sqrt(nx * nx + ny * ny + nz * nz) + 1e-8;
+        final start = mesh.count;
+        for (final (px, py, pz) in [p, q, r, if (k < 3) b[k + 1]]) {
+          final h = (py - base) / span;
+          final light = _smoothstep(0.16, 0.86, h);
+          final wet = 1 - _smoothstep(_water, _water + 1.6, py);
+          final radius =
+              math.sqrt((px - x) * (px - x) + (pz - z) * (pz - z)) + 1e-8;
+          final blend = k < 3 ? 0.2 : 0.0;
+          mesh.vertex(
+            px,
+            py,
+            pz,
+            nx / length * (1 - blend) + (px - x) / radius * blend,
+            ny / length,
+            nz / length * (1 - blend) + (pz - z) / radius * blend,
+            color.scale(0.68 + 0.32 * light - wet * 0.12),
+            ao: 0.52 + 0.48 * light,
+          );
+        }
+        mesh.indices!.addAll([
+          start,
+          start + 1,
+          start + 2,
+          if (k < 3) ...[start + 2, start + 1, start + 3],
+        ]);
+      }
+    }
   }
 
   static const _jungle = [
-    _Rgb.hex(0x2F6B2A),
-    _Rgb.hex(0x3F8030),
-    _Rgb.hex(0x5C9A2E),
-    _Rgb.hex(0x7DB236),
-    _Rgb.hex(0x9CC23A),
-    _Rgb.hex(0x2E5F3A),
+    _Rgb.hex(0x1C5135),
+    _Rgb.hex(0x27623B),
+    _Rgb.hex(0x39733D),
+    _Rgb.hex(0x52823D),
+    _Rgb.hex(0x739847),
+    _Rgb.hex(0x244E40),
   ];
 
   bool _inSightline(double u, double v) {
@@ -1030,37 +1037,37 @@ class _WaterfallScene extends OutdoorScene {
           h,
           _worldZ(tv),
           scale * (tv > 30 ? 1.25 : 1.0),
-          pick < 0.12 ? const _Rgb.hex(0xB9D43A) : color,
+          pick < 0.12 ? const _Rgb.hex(0x84A54D) : color,
           birchChance: 0.05,
           tallChance: 0.45,
         );
       }
     }
-    // Ferns and moss clumps clinging to the gorge walls.
-    for (var i = 0; i < 260; i += 1) {
-      final u = (random.nextDouble() - 0.5) * 50;
-      final v = 6 + random.nextDouble() * 24;
-      final cliff = _cliff(u, v);
-      // Side walls only: the back wall faces the house, so clumps there
-      // would hang in front of the rock.
-      if (cliff < 0.3 || cliff > 0.75 || v > _lipV - 4 || _inSightline(u, v)) {
-        continue;
-      }
-      // On the ledges and in the cracks, where there's footing.
-      final size = 0.6 + random.nextDouble() * 0.7;
-      final h = _footing(u, v, 0.35 * size, maxSlope: 1.8);
-      if (h == null) {
-        continue;
-      }
+  }
+
+  // The near bank carries drifts of low leafy ground cover.
+  @override
+  void _addMeadowPlants() {
+    final random = math.Random(0x51D3);
+    final foliage = _LitMesh(wrap: 0.45);
+    for (var i = 0; i < 460; i++) {
+      final u = (random.nextDouble() - 0.5) * 21;
+      final v = 2.3 + random.nextDouble() * 3.8;
+      final h = height(u, v);
+      if (h < -2.6 || h > -0.3 || _cliff(u, v) > 0) continue;
+      final patch = _fbm(u * 0.65, v * 0.95);
+      if (patch < 0.44) continue;
+      final size = (0.22 + random.nextDouble() * 0.55) * patch * 1.3;
       _addShrub(
         foliage,
         random,
         _worldX(u),
-        h - size * 0.2,
+        h - size * 0.24,
         _worldZ(v),
-        size * 1.2,
+        size,
         _jungle[random.nextInt(_jungle.length)],
       );
     }
+    _addMesh(foliage);
   }
 }
