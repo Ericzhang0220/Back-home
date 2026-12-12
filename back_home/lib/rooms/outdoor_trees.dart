@@ -120,9 +120,10 @@ extension _TreeKit on OutdoorScene {
       _ => const [_LeafAtlas.far],
     };
     final cardHalf = _LeafAtlas.cardHalf(cells.last);
+    final tipHalf = detail == 0 ? math.min(cardHalf, radius * 0.98) : cardHalf;
     final coverage = radius / cardHalf;
     final wanted = (coverage * coverage * 2.4).round().clamp(4, 26);
-    final spread = radius * (detail == 2 ? 0.34 : 0.42);
+    final spread = radius * (detail == 0 ? 0.22 : (detail == 2 ? 0.34 : 0.42));
     final baseSprays = (spread / cardHalf) * (spread / cardHalf) * 5;
     final spin = random.nextDouble() * math.pi * 2;
     final tipList = <(double, double, double)>[];
@@ -162,15 +163,27 @@ extension _TreeKit on OutdoorScene {
       for (var i = 0; i < wanted; i += 1) {
         // Spiral over the crown from just below its waist up to the top.
         final t = (i + 0.5) / wanted;
-        final rise = -0.42 + t * 1.38;
+        final rise = -0.42 + t * 1.18;
         final ring = math.sqrt(math.max(1 - rise * rise, 0.0));
         final a = i * 2.39996 + spin + (random.nextDouble() - 0.5) * 0.5;
-        final out = radius * ring * (0.72 + random.nextDouble() * 0.26);
+        final out = radius * ring * (0.55 + random.nextDouble() * 0.22);
         tipList.add((
           x + math.cos(a) * out,
           centerY + rise * radius * stretch * (0.8 + random.nextDouble() * 0.2),
           z + math.sin(a) * out,
         ));
+        // Distant crowns still need a continuous silhouette against the sky.
+        // One tapered limb per spray group connects it to the visible trunk.
+        _addLimb(
+          solids,
+          fork,
+          tipList.last,
+          trunkRadius * 0.59,
+          trunkRadius * 0.14,
+          bark,
+          sides: 4,
+          barkCell: barkCell,
+        );
       }
     }
     final tips = tipList.length;
@@ -189,7 +202,7 @@ extension _TreeKit on OutdoorScene {
           cx,
           cy,
           cz,
-          cardHalf * (0.85 + random.nextDouble() * 0.3),
+          tipHalf * (0.85 + random.nextDouble() * 0.3),
           color,
           center: center,
           reach: radius,
@@ -210,7 +223,7 @@ extension _TreeKit on OutdoorScene {
         x + math.cos(a) * out,
         centerY + (random.nextDouble() - 0.35) * radius * stretch * 0.6,
         z + math.sin(a) * out,
-        cardHalf,
+        tipHalf,
         _leafShade(color).scale(0.85),
         center: center,
         reach: radius,
@@ -1210,6 +1223,32 @@ extension _TreeKit on OutdoorScene {
           t,
           maxPieces,
           bend: bend,
+        );
+      }
+    }
+    // At distance the few remaining tiers can leave the stem exposed.
+    // Overlap tapered sprays along the trunk to join the tiers in silhouette.
+    if (!near) {
+      final towardEye = math.atan2(_eyeZ - z, OutdoorScene._eyeX - x);
+      (double, double, double) spray(double t) {
+        final (cx, cy, cz) = axis(t);
+        final offset = scale * (0.16 - 0.12 * t);
+        return (
+          cx + math.cos(towardEye) * offset,
+          cy,
+          cz + math.sin(towardEye) * offset,
+        );
+      }
+
+      for (var i = 0; i < 5; i++) {
+        final t = 0.21 + i * 0.137;
+        _addBough(
+          spray(t),
+          spray(t + 0.223),
+          (1.65 - 1.44 * t) * scale,
+          _Rgb.lerp(dark, light, t * 0.8 + hue * 0.2).scale(1.31),
+          rootShade: 0.61,
+          tipShade: 0.94,
         );
       }
     }

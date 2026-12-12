@@ -2,7 +2,7 @@ part of 'outdoor_landscape.dart';
 
 const _warmWindow = _Rgb(1.0, 0.78, 0.42);
 
-/// The island beyond the room's window: golden meadow, groves of autumn,
+/// The island beyond the room's window: meadow, groves of autumn,
 /// lime and blossom trees, conifers on the hills, a rocky peak, stone walls,
 /// a cottage and an old tower, all ringed by sea.
 class IslandScene extends OutdoorScene {
@@ -23,6 +23,7 @@ class IslandScene extends OutdoorScene {
     final foliage = _LitMesh(wrap: 0.45);
     final solids = _LitMesh(wrap: 0.15);
     _buildStructures(solids);
+    _buildLane(solids);
     _buildRocks(solids);
     _buildTrees(foliage, solids);
     _addMesh(solids);
@@ -30,7 +31,29 @@ class IslandScene extends OutdoorScene {
     _addMesh(_masonry);
   }
 
-  double _pathU(double v) => math.sin(v * 0.11) * 3.2 + v * 0.1;
+  // The window is at u=0. Approach along the right-hand wall, past its
+  // corner at u=4, before turning downhill between the two cottage gardens.
+  double _pathU(double v) {
+    final valley =
+        (math.sin(v * 0.11) * 2.7 + v * 0.1) *
+        (0.31 + 0.69 * _smoothstep(4, 19, v));
+    final approach = _smoothstep(0.8, 6.9, v);
+    return 5.8 + (valley - 5.8) * approach + 2.05 * _smoothstep(19, 28, v);
+  }
+
+  double _laneHalfWidth(double v) =>
+      0.91 +
+      0.12 * math.sin(v * 0.82) +
+      0.23 * (1 - _smoothstep(0, 3.8, (v - 21.6).abs()));
+
+  double _laneSlope(double v) => (_pathU(v + 0.1) - _pathU(v - 0.1)) / 0.2;
+
+  // Approximate perpendicular distance from the verge, positive outside.
+  double _laneClearance(double u, double v) {
+    final slope = _laneSlope(v);
+    return (u - _pathU(v)).abs() / math.sqrt(1 + slope * slope) -
+        _laneHalfWidth(v);
+  }
 
   /// Island mask radius: < 1 is land, rising to 1 at the coastline.
   double _islandRadius(double u, double v) {
@@ -53,7 +76,7 @@ class IslandScene extends OutdoorScene {
     // The house sits on a rise; the meadow drops away into a valley so the
     // window looks down over the groves, then hills climb toward the back,
     // leaving a low saddle in the centre so the sea shows on the horizon.
-    var h = -0.42 - 2.9 * _smoothstep(2.5, 13, v);
+    var h = -0.42 - 2.9 * _smoothstep(0, 14, v);
     h += detail * 1.2 * _smoothstep(6, 14, v);
     final back = _smoothstep(22, 46, v);
     final sides = _smoothstep(10, 32, u.abs());
@@ -88,20 +111,20 @@ class IslandScene extends OutdoorScene {
   _Rgb _groundColor(double u, double v, double h, double ny) {
     final patch = _fbm(u * 0.09 + 101, v * 0.09 + 47);
     final fine = _hash2((u * 1.25).round(), (v * 1.25).round() + 977);
-    // Golden meadow with lime and green patches, as in the reference.
+    // Warmer seed heads in the dry patches, cooler grass under the trees.
     var color = _Rgb.lerp(
-      const _Rgb.hex(0xC48A2C),
-      const _Rgb.hex(0xD9A23A),
+      const _Rgb.hex(0x82964C),
+      const _Rgb.hex(0xA5AC5C),
       fine,
     );
     final green = _smoothstep(0.5, 0.68, patch);
     color = _Rgb.lerp(
       color,
-      _Rgb.lerp(const _Rgb.hex(0x9DBF3A), const _Rgb.hex(0x6E9F34), fine),
+      _Rgb.lerp(const _Rgb.hex(0x729744), const _Rgb.hex(0x4A7F42), fine),
       green,
     );
     final rust = _smoothstep(0.34, 0.22, patch);
-    color = _Rgb.lerp(color, const _Rgb.hex(0xC97B32), rust * 0.75);
+    color = _Rgb.lerp(color, const _Rgb.hex(0xB89656), rust * 0.75);
     // Hillsides: greener and darker with altitude.
     color = _Rgb.lerp(
       color,
@@ -116,14 +139,17 @@ class IslandScene extends OutdoorScene {
       rock,
     );
     // Stone path.
-    final pathDistance = (u - _pathU(v)).abs();
     final path =
-        (1 - _smoothstep(0.4, 0.85, pathDistance)) *
-        _smoothstep(5, 8, v) *
+        (1 -
+            _smoothstep(
+              -0.08,
+              0.39,
+              _laneClearance(u, v) + (fine - 0.5) * 0.24,
+            )) *
         (1 - _smoothstep(30, 34, v));
     color = _Rgb.lerp(
       color,
-      _Rgb.lerp(const _Rgb.hex(0xB3A58A), const _Rgb.hex(0x9C9078), fine),
+      _Rgb.lerp(const _Rgb.hex(0xA88862), const _Rgb.hex(0x8F795F), fine),
       path,
     );
     // Sand at the waterline, then darker underwater shelf.
@@ -203,8 +229,8 @@ class IslandScene extends OutdoorScene {
     _Rgb.hex(0xF28C1E), // orange
     _Rgb.hex(0xEA6A16), // deep orange
     _Rgb.hex(0xE7B623), // golden
-    _Rgb.hex(0xB9D92B), // lime
-    _Rgb.hex(0x93C437), // yellow-green
+    _Rgb.hex(0x97B545), // lime
+    _Rgb.hex(0x78AC42), // yellow-green
     _Rgb.hex(0x59A33A), // green
     _Rgb.hex(0x3F8436), // deep green
   ];
@@ -212,7 +238,7 @@ class IslandScene extends OutdoorScene {
     _Rgb.hex(0xC92A1C), // red
     _Rgb.hex(0xF4A3C8), // blossom pink
     _Rgb.hex(0xDE8BDA), // orchid
-    _Rgb.hex(0xD6F05A), // bright lime
+    _Rgb.hex(0xBCD26D), // bright lime
   ];
 
   bool _nearStructure(double u, double v) {
@@ -337,7 +363,8 @@ class IslandScene extends OutdoorScene {
         if (h < seaLevel + 0.8 || (_islandRadius(tu, tv) > 0.86 && tv < 40)) {
           continue;
         }
-        if ((tu - _pathU(tv)).abs() < 2.0 || _nearStructure(tu, tv)) {
+        if ((tv < 34 && _laneClearance(tu, tv) < 1.18) ||
+            _nearStructure(tu, tv)) {
           continue;
         }
         // Only a few frame-the-view trees right outside the window.
@@ -347,7 +374,7 @@ class IslandScene extends OutdoorScene {
         // Keep the view straight out of the window open over the valley.
         final openMeadow = tv < 12 && tu.abs() < 3 + tv * 0.4;
         // A narrow vista down the valley keeps a glimpse of the sea.
-        final vista = tv < 30 && (tu - _pathU(tv) * 0.6).abs() < 1.2 + tv * 0.1;
+        final vista = tv < 40 && tu > -1.5 - tv * 0.045 && tu < 1.5 + tv * 0.24;
         if (openMeadow || vista) {
           continue;
         }
@@ -366,7 +393,16 @@ class IslandScene extends OutdoorScene {
         final x = _worldX(tu);
         final z = _worldZ(tv);
         if (conifer) {
-          _addConifer(foliage, solids, random, x, h, z, scale);
+          _addConifer(
+            foliage,
+            solids,
+            random,
+            x,
+            h,
+            z,
+            scale,
+            slender: tv > 42 ? 0.81 : 1,
+          );
         } else {
           final hueNoise = _fbm(tu * 0.06 + 50, tv * 0.06 + 11);
           final spread = ((hueNoise - 0.5) * 2.8 + 0.5).clamp(0.0, 0.999);
@@ -408,6 +444,10 @@ class IslandScene extends OutdoorScene {
         const _Rgb.hex(0xA7A39B),
         random.nextDouble(),
       );
+      if (v < 34 &&
+          (_laneClearance(u, v) < size * 1.7 || _nearStructure(u, v))) {
+        continue;
+      }
       _addRock(
         solids,
         unit,
@@ -423,19 +463,20 @@ class IslandScene extends OutdoorScene {
     for (var i = 0; i < 26; i += 1) {
       final u = (random.nextDouble() - 0.5) * 60;
       final v = 4 + random.nextDouble() * 30;
+      final size = 0.23 + random.nextDouble() * 0.55;
       if (_islandRadius(u, v) > 0.82 ||
-          (u - _pathU(v)).abs() < 1.6 ||
+          _laneClearance(u, v) < 0.55 + size * 1.7 ||
           _nearStructure(u, v) ||
-          (v < 8 && u.abs() < 3)) {
+          (v < 23 && u.abs() < v * 0.37 + 1.5)) {
         continue;
       }
-      final size = 0.35 + random.nextDouble() * 0.7;
+
       _addRock(
         solids,
         unit,
         random,
         _worldX(u),
-        height(u, v) + size * 0.2,
+        height(u, v) - size * 0.09,
         _worldZ(v),
         size,
         _Rgb.lerp(
@@ -445,6 +486,171 @@ class IslandScene extends OutdoorScene {
         ),
       );
     }
+  }
+
+  void _buildLane(_LitMesh mesh) {
+    final random = math.Random(0xACA1);
+    double rand() => random.nextDouble();
+
+    // Stagger the courses and nip off the corners of each flagstone. Sample
+    // the hillside at each corner so the path rolls down to the square.
+    for (var v = _groundVMin; v < 30.5;) {
+      final slope = _laneSlope(v);
+      final stride = 0.33 / math.sqrt(1 + slope * slope);
+      final width = _laneHalfWidth(v);
+      final count = (width * 4 + rand()).round();
+      final cuts = [
+        -1.0,
+        for (var i = 1; i < count; i++)
+          (i + (rand() - 0.5) * 0.64) * 2 / count - 1,
+        1.0,
+      ];
+      for (var i = 0; i < count; i++) {
+        final edge = i == 0 || i == count - 1;
+        if (edge && v > 9 && rand() < 0.11) continue;
+        final lift = 0.023 + rand() * 0.007;
+        final tone = _Rgb.lerp(
+          const _Rgb.hex(0xA69780),
+          const _Rgb.hex(0xBBAB91),
+          rand(),
+        );
+        final a = cuts[i] + 0.014, b = cuts[i + 1] - 0.014;
+        final ring = [
+          for (final (s, t) in const [
+            (0.13, 0.0),
+            (0.88, 0.0),
+            (1.0, 0.15),
+            (1.0, 0.85),
+            (0.87, 1.0),
+            (0.12, 1.0),
+            (0.0, 0.86),
+            (0.0, 0.14),
+          ])
+            (a + (b - a) * s, v + stride * (0.03 + 0.94 * t)),
+        ];
+        (double, double, double) point(double t, double depth, double inset) {
+          // Lay the stones across the bend so the corner doesn't shear them.
+          final slope = _laneSlope(depth);
+          final offset =
+              t * _laneHalfWidth(depth) / math.sqrt(1 + slope * slope);
+          final u = _pathU(depth) + offset;
+          final v = depth - offset * slope;
+          return (_worldX(u), height(u, v) + lift - inset, _worldZ(v));
+        }
+
+        final center = point((a + b) * 0.5, v + stride / 2, -0.004);
+        final top = [for (final (t, d) in ring) point(t, d, 0)];
+        for (var j = 0; j < top.length; j++) {
+          final p = top[j], q = top[(j + 1) % top.length];
+          _addTriangle(mesh, center, p, q, tone);
+          _addQuad(
+            mesh,
+            q,
+            p,
+            (p.$1, p.$2 - 0.07, p.$3),
+            (q.$1, q.$2 - 0.07, q.$3),
+            tone.scale(0.76),
+          );
+        }
+      }
+      v += stride;
+    }
+  }
+
+  // Plant clusters along the verges, leaving the flagstones bare.
+  @override
+  void _addMeadowPlants() {
+    final random = math.Random(0xBEED);
+    double rand() => random.nextDouble();
+    final mesh = _LitMesh(wrap: 0.38);
+    const blooms = [
+      _Rgb.hex(0xF3B543),
+      _Rgb.hex(0xFFF1D5),
+      _Rgb.hex(0xC59CDC),
+      _Rgb.hex(0xE78279),
+      _Rgb.hex(0xEDEBD7),
+    ];
+    for (var i = 0; i < 290; i++) {
+      final v = 3 + rand() * 22;
+      final side = random.nextBool() ? 1 : -1;
+      final u = _pathU(v) + side * (_laneHalfWidth(v) + 0.32 + rand() * 3.5);
+      if (_nearStructure(u, v) || height(u, v) < seaLevel + 0.65) continue;
+      final color = blooms[random.nextInt(blooms.length)];
+      final clump = _fbm(u * 0.9, v * 0.65);
+      if (clump < 0.42) continue;
+      if (v > 8.8 && clump > 0.57 && _laneClearance(u, v) > 0.72) {
+        _addShrub(
+          mesh,
+          random,
+          _worldX(u),
+          height(u, v) - 0.05,
+          _worldZ(v),
+          0.28 + rand() * 0.45,
+          _Rgb.lerp(const _Rgb.hex(0x3C703F), const _Rgb.hex(0x82A348), rand()),
+        );
+      }
+      for (var j = 0; j < 6; j++) {
+        final pu = u + rand() * 0.7 - 0.35;
+        final pv = v + rand() * 0.8 - 0.4;
+        if (_laneClearance(pu, pv) < 0.16) continue;
+        final x = _worldX(pu), z = _worldZ(pv);
+        final y = height(pu, pv) - 0.02;
+        final h = 0.11 + rand() * 0.17;
+        final green = _Rgb.lerp(
+          const _Rgb.hex(0x416738),
+          const _Rgb.hex(0x7E9C3E),
+          rand(),
+        );
+        for (var leaf = 0; leaf < 5; leaf++) {
+          final a = leaf * 2.4 + j;
+          final dx = math.cos(a) * h, dz = math.sin(a) * h;
+          _addQuad(
+            mesh,
+            (x, y, z),
+            (
+              x + dx * 0.24 - dz * 0.095,
+              y + h * 0.42,
+              z + dz * 0.24 + dx * 0.095,
+            ),
+            (x + dx * 0.58, y + h * (0.46 + rand() * 0.41), z + dz * 0.58),
+            (
+              x + dx * 0.24 + dz * 0.095,
+              y + h * 0.42,
+              z + dz * 0.24 - dx * 0.095,
+            ),
+            green,
+            doubleSided: true,
+          );
+        }
+        if (j.isOdd) continue;
+        _addBeam(mesh, (x, y, z), (x, y + h, z), 0.012, green);
+        for (var petal = 0; petal < 6; petal++) {
+          final a = math.pi / 3 * petal + j;
+          final dx = math.cos(a) * 0.061, dz = math.sin(a) * 0.061;
+          _addQuad(
+            mesh,
+            (x, y + h, z),
+            (x + dx * 0.7 - dz * 0.4, y + h + 0.014, z + dz * 0.7 + dx * 0.4),
+            (x + dx, y + h + 0.026, z + dz),
+            (x + dx * 0.7 + dz * 0.4, y + h + 0.014, z + dz * 0.7 - dx * 0.4),
+            color,
+            doubleSided: true,
+          );
+        }
+        _addPrism(
+          mesh,
+          x,
+          y + h,
+          z,
+          bottomRadius: 0.019,
+          topRadius: 0.015,
+          height: 0.019,
+          sides: 5,
+          color: const _Rgb.hex(0xF3B43C),
+        );
+      }
+    }
+    _addMesh(mesh);
   }
 
   void _buildStructures(_LitMesh solids) {
@@ -493,15 +699,42 @@ class IslandScene extends OutdoorScene {
         final vm = (va + vb) / 2;
         final segLength = length / pieces;
         final yaw = math.atan2(vb - va, ub - ua);
-        final top = 0.45 + random.nextDouble() * 0.12;
         _addBox(
           solids,
           _worldX(um),
-          height(um, vm) + top / 2 - 0.12,
+          height(um, vm) - 0.015,
+          _worldZ(vm),
+          width: segLength,
+          height: 0.78,
+          depth: 0.375,
+          yaw: yaw,
+          color: const _Rgb.hex(0x827A68),
+        );
+        final top = 0.45 + random.nextDouble() * 0.12;
+        final y = height(um, vm);
+        final dx = (ub - ua) / 2, dz = (va - vb) / 2;
+        final ox = -dz / segLength * 0.4, oz = dx / segLength * 0.4;
+        for (final side in [-1.0, 1.0]) {
+          final cx = _worldX(um) + side * ox, cz = _worldZ(vm) + side * oz;
+          _paintedQuad(
+            (cx - dx, y - 0.38, cz - dz),
+            (cx + dx, y - 0.38, cz + dz),
+            (cx + dx, y + top - 0.07, cz + dz),
+            (cx - dx, y + top - 0.07, cz - dz),
+            (ox * 2.5 * side, 0, oz * 2.5 * side),
+            _BuildingAtlas.stone,
+            const _Rgb.hex(0xB8AE9C),
+            random,
+          );
+        }
+        _addBox(
+          solids,
+          _worldX(um),
+          y + top - 0.075,
           _worldZ(vm),
           width: segLength + 0.05,
-          height: top + 0.12,
-          depth: 0.42,
+          height: 0.12,
+          depth: 0.48,
           yaw: yaw,
           color: _Rgb.lerp(
             const _Rgb.hex(0x8C877E),
@@ -516,7 +749,7 @@ class IslandScene extends OutdoorScene {
     wall(4.2, 8.5, 16, 7.0);
     wall(16, 7.0, 20, 18);
     wall(-3.0, 12, -4.2, 21);
-    wall(4.8, 20, 12, 25);
+    wall(6.2, 20, 12, 25);
     wall(-22, 12, -14, 6);
   }
 
@@ -557,6 +790,9 @@ class IslandScene extends OutdoorScene {
     }
     final painted = _masonry;
     final wallHeight = storeys == 2 ? 3.35 : 2.0;
+    _shadows.add(
+      _TreeShadow(x: x, z: z, radius: width * 0.65, height: wallHeight),
+    );
     const stoneColor = _Rgb.hex(0xC2B49C);
     const timber = _Rgb.hex(0x7A5636);
     const trim = _Rgb.hex(0xF7F3EA);
@@ -936,7 +1172,7 @@ class IslandScene extends OutdoorScene {
       window(-width / 2, windowY, 0, -2);
     }
 
-    // Plank door in a frame, a stone step, and a little hood above it.
+    // Framed plank door with stone stairs and a tiled hood.
     face(
       local(-0.29, ground + footing, depth / 2 + 0.02),
       local(0.29, ground + footing, depth / 2 + 0.02),
@@ -967,16 +1203,26 @@ class IslandScene extends OutdoorScene {
       _BuildingAtlas.wood,
       timber,
     );
-    box(
-      0,
-      ground + footing - 0.05,
-      depth / 2 + 0.22,
-      0.9,
-      0.12,
-      0.36,
-      _BuildingAtlas.stone,
-      stoneColor.scale(0.9),
-    );
+    // Carry the steps all the way down to the garden on sloping sites.
+    final sill = ground + footing;
+    final landing = local(0, 0, depth / 2 + 1.1);
+    final base = height(landing.$1 - 1, _wallZ - landing.$3);
+    final steps = ((sill - base) / 0.17).ceil().clamp(2, 6);
+    final run = 1.15 / steps;
+    for (var i = 0; i < steps; i++) {
+      final top = sill - (sill - base) * i / steps;
+      final bottom = math.min(lowest, base) - 0.15;
+      box(
+        0,
+        (top + bottom) / 2,
+        depth / 2 + run * (i + 0.5),
+        0.89 + i * 0.03,
+        top - bottom,
+        run,
+        _BuildingAtlas.stone,
+        stoneColor.scale(0.88 + i * 0.02),
+      );
+    }
     box(
       0,
       ground + 1.82,
@@ -1066,10 +1312,11 @@ class IslandScene extends OutdoorScene {
     // Shrubs growing against the walls.
     for (var i = 0; i < 5; i += 1) {
       final along = (random.nextDouble() - 0.5) * width;
-      if (along.abs() < 0.5) {
+      if (along.abs() < 0.87) {
         continue;
       }
       final p = local(along, 0, depth / 2 + 0.35);
+      if (_laneClearance(p.$1 - 1, _wallZ - p.$3) < 0.56) continue;
       final bush = height(p.$1 - 1, _wallZ - p.$3);
       _addShrub(
         mesh,
@@ -1090,84 +1337,147 @@ class IslandScene extends OutdoorScene {
     final ground = height(u, v);
     const stone = _Rgb.hex(0xB7AA92);
     const timber = _Rgb.hex(0x7A5636);
-    _addPrism(
-      mesh,
+    final random = math.Random(0xB1E);
+    const iron = _Rgb.hex(0x3A3633);
+    const roof = _Rgb.hex(0xB55532);
+    _paintedRing(
       x,
+      z,
       ground - 0.3,
+      ground + 0.71,
+      0.64,
+      0.60,
+      16,
+      _BuildingAtlas.stone,
+      stone,
+      random,
+    );
+    _paintedRing(
+      x,
       z,
-      bottomRadius: 0.62,
-      topRadius: 0.6,
-      height: 1.05,
-      sides: 12,
-      color: stone,
+      ground + 0.32,
+      ground + 0.71,
+      0.46,
+      0.46,
+      16,
+      _BuildingAtlas.stone,
+      stone.scale(0.62),
+      random,
+      inward: true,
     );
     _addPrism(
       mesh,
       x,
-      ground + 0.72,
-      z,
-      bottomRadius: 0.66,
-      topRadius: 0.66,
-      height: 0.08,
-      sides: 12,
-      color: stone.scale(0.9),
-    );
-    _addPrism(
-      mesh,
-      x,
-      ground + 0.7,
+      ground + 0.29,
       z,
       bottomRadius: 0.48,
       topRadius: 0.48,
-      height: 0.05,
-      sides: 12,
-      color: const _Rgb.hex(0x24343E),
+      height: 0.06,
+      sides: 16,
+      color: const _Rgb.hex(0x335B61),
     );
-    for (final side in const [-1.0, 1.0]) {
+    // Separate coping stones leave the well open.
+    for (var i = 0; i < 16; i++) {
+      final a = i * math.pi / 8;
       _addBox(
         mesh,
-        x + side * 0.55,
-        ground + 1.25,
+        x + math.cos(a) * 0.55,
+        ground + 0.75,
+        z + math.sin(a) * 0.55,
+        width: 0.22,
+        height: 0.12,
+        depth: 0.231,
+        yaw: -a,
+        color: stone.scale(0.9 + random.nextDouble() * 0.15),
+      );
+    }
+    for (final side in const [-1.0, 1.0]) {
+      final post = x + side * 0.55;
+      _addBox(
+        mesh,
+        post,
+        ground + 1.41,
         z,
-        width: 0.1,
-        height: 1.3,
-        depth: 0.1,
+        width: 0.105,
+        height: 1.45,
+        depth: 0.105,
+        color: timber,
+      );
+      for (final end in [-1.0, 1.0]) {
+        _addBeam(
+          mesh,
+          (post, ground + 1.56, z),
+          (post, ground + 1.85, z + end * 0.39),
+          0.07,
+          timber,
+        );
+      }
+      final eave = z + side * 0.62;
+      _paintedQuad(
+        (x - 0.8, ground + 1.72, eave),
+        (x + 0.8, ground + 1.72, eave),
+        (x + 0.8, ground + 2.15, z),
+        (x - 0.8, ground + 2.15, z),
+        (0, 0.82, side * 0.57),
+        _BuildingAtlas.tiles,
+        roof,
+        random,
+      );
+      _addBox(
+        mesh,
+        x,
+        ground + 1.69,
+        eave,
+        width: 1.62,
+        height: 0.075,
+        depth: 0.08,
         color: timber,
       );
     }
     _addBox(
       mesh,
       x,
-      ground + 1.75,
+      ground + 2.14,
       z,
-      width: 1.25,
+      width: 1.65,
       height: 0.08,
-      depth: 0.08,
-      color: timber,
+      depth: 0.12,
+      color: roof.scale(0.8),
     );
-    // Roof: two sloped planes and the bucket hanging under it.
-    const roof = _Rgb.hex(0xC85F2E);
-    for (final side in const [-1.0, 1.0]) {
-      _addQuad(
-        mesh,
-        (x - 0.8, ground + 2.15, z),
-        (x + 0.8, ground + 2.15, z),
-        (x + 0.8, ground + 1.72, z + side * 0.62),
-        (x - 0.8, ground + 1.72, z + side * 0.62),
-        side > 0 ? roof : roof.scale(0.9),
-        doubleSided: true,
-      );
-    }
     _addBox(
       mesh,
-      x + 0.1,
-      ground + 1.35,
+      x,
+      ground + 1.52,
       z,
-      width: 0.18,
-      height: 0.2,
-      depth: 0.18,
-      color: const _Rgb.hex(0x6B4A33),
+      width: 1.36,
+      height: 0.09,
+      depth: 0.09,
+      color: timber,
     );
+    _addBeam(mesh, (x, ground + 1.52, z), (x, ground + 1.2, z), 0.022, iron);
+    _addPrism(
+      mesh,
+      x,
+      ground + 0.98,
+      z,
+      bottomRadius: 0.105,
+      topRadius: 0.14,
+      height: 0.24,
+      sides: 10,
+      color: timber,
+    );
+    _addPrism(
+      mesh,
+      x,
+      ground + 1.18,
+      z,
+      bottomRadius: 0.144,
+      topRadius: 0.145,
+      height: 0.03,
+      sides: 10,
+      color: iron,
+    );
+    _shadows.add(_TreeShadow(x: x, z: z, radius: 0.95, height: 1.65));
   }
 
   /// A lantern post along the path, alight at night.
@@ -1175,7 +1485,54 @@ class IslandScene extends OutdoorScene {
     final x = _worldX(u);
     final z = _worldZ(v);
     final ground = height(u, v);
-    const iron = _Rgb.hex(0x2F2D2B);
+    const iron = _Rgb.hex(0x363634);
+    _addPrism(
+      mesh,
+      x,
+      ground - 0.08,
+      z,
+      bottomRadius: 0.115,
+      topRadius: 0.075,
+      height: 0.35,
+      sides: 8,
+      color: iron,
+    );
+    for (final dx in [-0.105, 0.105]) {
+      for (final dz in [-0.105, 0.105]) {
+        _addBox(
+          mesh,
+          x + dx,
+          ground + 1.62,
+          z + dz,
+          width: 0.024,
+          height: 0.29,
+          depth: 0.024,
+          color: iron,
+        );
+      }
+    }
+    _addBox(
+      mesh,
+      x,
+      ground + 1.48,
+      z,
+      width: 0.27,
+      height: 0.055,
+      depth: 0.27,
+      color: iron,
+    );
+    _addPrism(
+      mesh,
+      x,
+      ground + 1.79,
+      z,
+      bottomRadius: 0.185,
+      topRadius: 0.038,
+      height: 0.12,
+      sides: 8,
+      color: iron,
+    );
+
     _addBox(
       mesh,
       x,
@@ -1194,7 +1551,7 @@ class IslandScene extends OutdoorScene {
       width: 0.2,
       height: 0.24,
       depth: 0.2,
-      color: const _Rgb.hex(0x9C8A62),
+      color: const _Rgb.hex(0xFFDC98),
       emissive: _warmWindow,
     );
     _addBox(

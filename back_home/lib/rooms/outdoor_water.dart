@@ -11,6 +11,7 @@ class _MirrorWater {
     this.waveScale = 1,
     this.waveStrength = 1,
     this.maxFresnel = 1,
+    this.impact,
     this.refreshSeconds = 0.5,
   });
 
@@ -19,6 +20,9 @@ class _MirrorWater {
   /// Wave size relative to a river's; the open sea runs larger.
   final double waveScale;
   final double waveStrength;
+
+  /// World-space centre and half-width of a waterfall striking this sheet.
+  final ({double x, double z, double halfWidth})? impact;
 
   /// Below 1 keeps grazing water from turning into a pure mirror of the sky,
   /// so a sea horizon still reads as darker than the sky above it.
@@ -260,12 +264,21 @@ class _MirrorWater {
         'uLit': <String, dynamic>{'value': 1.0},
         'uGlow': <String, dynamic>{'value': 0.0},
         'uFogAmount': <String, dynamic>{'value': 0.0},
+        'uImpact': <String, dynamic>{
+          'value': three.Vector3(
+            impact?.x ?? 0,
+            impact?.z ?? 0,
+            impact?.halfWidth ?? 0,
+          ),
+        },
         'uWaveScale': <String, dynamic>{'value': waveScale},
         'uWaveStrength': <String, dynamic>{'value': waveStrength},
         'uMaxFresnel': <String, dynamic>{'value': maxFresnel},
       },
       'vertexShader': '''
 attribute vec3 aFlow;
+uniform vec3 uImpact;
+uniform float uTime;
 attribute vec3 aTint;
 varying vec3 vWorld;
 varying vec2 vFlow;
@@ -273,6 +286,14 @@ varying float vFoam;
 varying vec3 vTint;
 void main() {
   vec4 world = modelMatrix * vec4(position, 1.0);
+  if (uImpact.z > 0.0) {
+    vec2 d = world.xz - uImpact.xy;
+    // The long front of the plunge rounds off toward both banks.
+    float r = length(vec2(max(abs(d.x) - uImpact.z, 0.0), d.y));
+    float swell = sin(2.45 * r - uTime * 4.6 + 0.52 * sin(d.x * 1.8))
+                + 0.52 * sin(dot(d, vec2(1.73, 2.96)) - uTime * 5.3);
+    world.y += 0.045 * swell * (1.0 - smoothstep(2.0, 17.0, r));
+  }
   vWorld = world.xyz;
   vFlow = aFlow.xy;
   vFoam = aFlow.z;
@@ -296,6 +317,7 @@ uniform float uGlow;
 uniform float uFogAmount;
 uniform float uWaveScale;
 uniform float uWaveStrength;
+uniform vec3 uImpact;
 uniform float uMaxFresnel;
 varying vec3 vWorld;
 varying vec2 vFlow;
@@ -354,6 +376,25 @@ void main() {
   fine *= uWaveStrength * chop;
 
   vec2 slope = big + fine;
+  float froth = 0.0;
+  if (uImpact.z > 0.0) {
+    vec2 d = vWorld.xz - uImpact.xy;
+    vec2 axis = vec2(d.x - clamp(d.x, -uImpact.z, uImpact.z), d.y);
+    float r = length(axis);
+    vec2 dir = axis / max(0.01, r);
+    float energy = 1.0 - smoothstep(0.8, 16.0, r);
+    // A broken wave train radiates from the foot. Short cross waves shear
+    // the crests into patches as the current turns toward the spillway.
+    vec3 chopNoise = texture2D(uWaves, d * 0.16 - uTime * vec2(0.03, 0.16)).rgb - 0.5;
+    float phase = r * 2.45 - uTime * 4.6 + 0.52 * sin(d.x * 1.8) + chopNoise.b * 2.1;
+    float crest = cos(phase);
+    slope += energy * (dir * (crest * 0.072 + 0.04 * cos(phase * 2.0))
+                        + 0.27 * chopNoise.rg);
+    float bubbles = texture2D(uWaves, d * vec2(0.58, 0.9)
+                     + slope * 0.64 - uTime * vec2(0.06, 0.75)).b;
+    froth = smoothstep(0.53, 0.83, bubbles + chopNoise.b * 0.53 + crest * 0.11)
+            * energy * (0.3 + 0.7 * exp(-r * 0.32));
+  }
   vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
   float facing = max(dot(N, V), 0.0);
   float fresnel = min(0.09 + 0.91 * pow(1.0 - facing, 2.6), uMaxFresnel);
@@ -397,6 +438,7 @@ void main() {
     color = mix(color, uFoamColor, foam * 0.6);
   }
 
+  color = mix(color, uFoamColor, froth);
   float far = max(0.0, dist - 9.0) / 46.0;
   float haze = (1.0 - exp(-far * far * 1.6)) * uFogAmount;
   gl_FragColor = vec4(mix(color, uFog, haze), 1.0);

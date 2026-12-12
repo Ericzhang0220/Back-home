@@ -81,7 +81,7 @@ class _BuildingAtlas {
       // to the second nearest is the mortar.
       const grid = 46.0;
       final gx = (x / grid).floor();
-      final gy = (y / grid).floor();
+      final gy = ((y - grid * 0.12) / (grid * 0.75)).floor();
       var first = double.infinity;
       var second = double.infinity;
       var id = 0;

@@ -265,20 +265,25 @@ class _WaterfallScene extends OutdoorScene {
     // ground rises above the waterline. It churns white at the foot of the
     // falls, then drifts across to the outlet sill on the right. The mirror
     // image refreshes often, so the falls keep pouring in their reflection.
-    final pool = _MirrorWater(
-      level: _water,
-      waveStrength: 1.35,
-      waveScale: 1.25,
-      refreshSeconds: 0.08,
-    );
     final footU = _drops.last.u;
     final footV = _drops.last.v - 1.2;
+    final pool = _MirrorWater(
+      level: _water,
+      waveStrength: 1.65,
+      waveScale: 0.9,
+      impact: (
+        x: _worldX(footU),
+        z: _worldZ(footV),
+        halfWidth: _drops.last.width / 2,
+      ),
+      refreshSeconds: 0.08,
+    );
     pool.sheet(
       uMin: -18,
       uMax: 18,
       vMin: 2,
       vMax: _lipV + 1,
-      step: 0.5,
+      step: 0.32,
       worldX: _worldX,
       worldZ: _worldZ,
       // Past the sill the ground falls below the waterline; the sheet stops
@@ -290,11 +295,11 @@ class _WaterfallScene extends OutdoorScene {
             _smoothstep(footV - 6, footV, v) *
             (1 - _smoothstep(1, 5, math.max(0, (u - footU).abs() - 3.7)));
         // Pushed out from the foot of the falls...
-        final du = (u - footU) * 0.08;
+        final du = (u - footU) * 0.36;
         final dv = math.max(3.0, footV - v);
         final away = math.sqrt(du * du + dv * dv);
-        // Eased off right at the foot, where the directions all meet.
-        final push = 1.4 * churn * _smoothstep(0.5, 4, away);
+        // The strongest outward current is in the churning impact zone.
+        final push = 1.25 * churn + 0.52 * _smoothstep(9, footV, v);
         // ...then drawn across to the outlet, quickening near the sill.
         final ou = _lipU + 0.5 - u;
         final ov = _outV - v;
