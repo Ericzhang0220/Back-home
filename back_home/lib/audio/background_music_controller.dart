@@ -17,8 +17,13 @@ enum MusicSource {
 }
 
 class BackgroundMusicController extends ChangeNotifier {
-  BackgroundMusicController({required AppSettingsController settingsController})
-    : _settingsController = settingsController {
+  BackgroundMusicController({
+    required AppSettingsController settingsController,
+    MusicKit? musicKit,
+    AudioPlayer? localPlayer,
+  }) : _settingsController = settingsController,
+       _musicKit = musicKit ?? MusicKit(),
+       _localPlayer = localPlayer ?? AudioPlayer() {
     _settingsController.addListener(_handleSettingsChanged);
   }
 
@@ -38,8 +43,8 @@ class BackgroundMusicController extends ChangeNotifier {
   ];
 
   final AppSettingsController _settingsController;
-  final MusicKit _musicKit = MusicKit();
-  final AudioPlayer _localPlayer = AudioPlayer();
+  final MusicKit _musicKit;
+  final AudioPlayer _localPlayer;
 
   StreamSubscription<MusicPlayerState>? _playerStateSubscription;
   StreamSubscription<MusicPlayerQueue>? _playerQueueSubscription;
@@ -52,13 +57,16 @@ class BackgroundMusicController extends ChangeNotifier {
   bool _isDisposed = false;
   bool _isPreparingQueue = false;
   bool _hasPreparedQueue = false;
-  bool _appleUnavailable = false;
+  bool _appleAttemptFailed = false;
+  bool _isSwitchingSource = false;
   String _statusMessage = 'Playing the Back Home playlist.';
   String? _currentTrackTitle;
   String? _currentTrackSubtitle;
 
   MusicSource get source => _source;
-  bool get isAppleMusicAvailable => _supportsAppleMusic && !_appleUnavailable;
+  // A failed request does not make a supported iPhone permanently unsupported.
+  bool get isAppleMusicAvailable => _supportsAppleMusic;
+  bool get isSwitchingSource => _isSwitchingSource;
   String get statusMessage => _statusMessage;
   String? get currentTrackTitle => _currentTrackTitle;
   String? get currentTrackSubtitle => _currentTrackSubtitle;
@@ -75,7 +83,7 @@ class BackgroundMusicController extends ChangeNotifier {
       // at the end of each track.
       await _localPlayer.setReleaseMode(ReleaseMode.stop);
       _localCompleteSubscription = _localPlayer.onPlayerComplete.listen((_) {
-        if (_source == MusicSource.builtIn) {
+        if (_source == MusicSource.builtIn && !_isSwitchingSource) {
           unawaited(_advanceBuiltIn());
         }
       });
@@ -113,35 +121,43 @@ class BackgroundMusicController extends ChangeNotifier {
   /// Opt into Apple Music favorites. Returns false (and stays on the built-in
   /// playlist) when Apple Music isn't available or the player declines access.
   Future<bool> switchToAppleMusic() async {
-    if (_isDisposed) {
-      return false;
-    }
+    if (_isDisposed || _isSwitchingSource) return false;
     if (!isAppleMusicAvailable) {
       _setStatus('Apple Music is not available on this device.');
       return false;
     }
-    if (_source == MusicSource.appleMusic) {
-      return true;
-    }
+    if (_source == MusicSource.appleMusic) return true;
 
-    // Silence the built-in playlist before Apple Music takes over.
-    unawaited(_localPlayer.pause());
-    _source = MusicSource.appleMusic;
-    notifyListeners();
-
-    await _ensureAppleInitialized();
-    if (!isAppleMusicAvailable) {
-      await switchToBuiltIn();
+    _isSwitchingSource = true;
+    _appleAttemptFailed = false;
+    _setStatus('Connecting to Apple Music…');
+    try {
+      try {
+        // Keep the selected source unchanged until permission and playback
+        // succeed. Await pausing so the two players cannot overlap.
+        await _localPlayer.pause();
+        await _ensureAppleInitialized();
+        if (!_appleAttemptFailed && await _ensureFavoritesPlaying()) {
+          if (_isDisposed) return false;
+          _source = MusicSource.appleMusic;
+          notifyListeners();
+          return true;
+        }
+      } catch (error) {
+        _recordAppleFailure('Apple Music could not start. Please try again.');
+        debugPrint('Apple Music connection failed: $error');
+      }
+      if (!_isDisposed) {
+        final failureMessage = _statusMessage;
+        await switchToBuiltIn();
+        // Retain the cause instead of replacing it with the local playlist status.
+        _setStatus(failureMessage);
+      }
       return false;
+    } finally {
+      _isSwitchingSource = false;
+      if (!_isDisposed) notifyListeners();
     }
-
-    await _ensureFavoritesPlaying();
-    // If Apple Music turned out to be unusable, fall back to the playlist.
-    if (!isAppleMusicAvailable || _source != MusicSource.appleMusic) {
-      await switchToBuiltIn();
-      return false;
-    }
-    return true;
   }
 
   /// Return to the bundled playlist (default source).
@@ -198,7 +214,7 @@ class BackgroundMusicController extends ChangeNotifier {
   }
 
   Future<void> _advanceBuiltIn() async {
-    if (_isDisposed || _source != MusicSource.builtIn) {
+    if (_isDisposed || _isSwitchingSource || _source != MusicSource.builtIn) {
       return;
     }
     await _playBuiltInTrack(_builtInIndex + 1);
@@ -211,7 +227,7 @@ class BackgroundMusicController extends ChangeNotifier {
   }
 
   Future<void> _syncPlaybackPreference() async {
-    if (_isDisposed) {
+    if (_isDisposed || _isSwitchingSource) {
       return;
     }
 
@@ -245,9 +261,11 @@ class BackgroundMusicController extends ChangeNotifier {
       }
       await _ensureFavoritesPlaying();
     } on MissingPluginException {
-      _markAppleUnavailable('Apple Music playback is not available here.');
+      _recordAppleFailure(
+        'Apple Music integration is missing. Rebuild the iPhone app.',
+      );
     } catch (_) {
-      _markAppleUnavailable('Apple Music could not resume.');
+      _recordAppleFailure('Apple Music could not resume. Please try again.');
     }
   }
 
@@ -283,24 +301,25 @@ class BackgroundMusicController extends ChangeNotifier {
       });
 
       _appleInitialized = true;
-      await _applyPlaybackVolume();
     } on MissingPluginException {
-      _markAppleUnavailable('Apple Music playback is not available here.');
+      _recordAppleFailure(
+        'Apple Music integration is missing. Rebuild the iPhone app.',
+      );
     } catch (_) {
-      _markAppleUnavailable('Apple Music could not start on this device.');
+      _recordAppleFailure('Apple Music could not start. Please try again.');
     }
   }
 
-  Future<void> _ensureFavoritesPlaying() async {
+  Future<bool> _ensureFavoritesPlaying() async {
     if (_isPreparingQueue || _isDisposed || !isAppleMusicAvailable) {
-      return;
+      return false;
     }
 
     _isPreparingQueue = true;
     try {
       final isAuthorized = await _ensureAuthorized();
-      if (!isAuthorized || _settingsController.musicVolume <= 0) {
-        return;
+      if (!isAuthorized || _isDisposed) {
+        return false;
       }
 
       if (!_hasPreparedQueue) {
@@ -310,6 +329,7 @@ class BackgroundMusicController extends ChangeNotifier {
               <String, Object?>{'limit': 30},
             );
 
+        if (_isDisposed) return false;
         _hasPreparedQueue = true;
         _currentTrackTitle = queueInfo?['title'] as String?;
         _currentTrackSubtitle = queueInfo?['subtitle'] as String?;
@@ -318,19 +338,30 @@ class BackgroundMusicController extends ChangeNotifier {
       await _musicKit.setShuffleMode(MusicPlayerShuffleMode.songs);
       await _musicKit.setRepeatMode(MusicPlayerRepeatMode.all);
       await _applyPlaybackVolume();
+      if (_isDisposed) return false;
+      if (_settingsController.musicVolume <= 0) {
+        _setStatus('Apple Music is muted in Back Home.');
+        return true;
+      }
       await _musicKit.play();
       _setStatus('Playing your Apple Music favorites.');
+      return true;
     } on MissingPluginException {
-      _markAppleUnavailable('Apple Music playback is not available here.');
+      _recordAppleFailure(
+        'Apple Music integration is missing. Rebuild the iPhone app.',
+      );
     } on PlatformException catch (error) {
-      _markAppleUnavailable(
+      _recordAppleFailure(
         error.message ?? 'Apple Music could not prepare songs.',
       );
     } catch (_) {
-      _markAppleUnavailable('Apple Music could not prepare songs.');
+      _recordAppleFailure(
+        'Apple Music could not prepare songs. Please try again.',
+      );
     } finally {
       _isPreparingQueue = false;
     }
+    return false;
   }
 
   Future<void> _applyPlaybackVolume() async {
@@ -384,8 +415,10 @@ class BackgroundMusicController extends ChangeNotifier {
     }
   }
 
-  void _markAppleUnavailable(String message) {
-    _appleUnavailable = true;
+  void _recordAppleFailure(String message) {
+    _appleAttemptFailed = true;
+    _hasPreparedQueue = false;
+    debugPrint('Apple Music: $message');
     _setStatus(message);
   }
 

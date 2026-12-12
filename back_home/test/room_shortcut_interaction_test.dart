@@ -28,6 +28,49 @@ void main() {
   setUp(() => IsometricRoomView.rendererEnabled = false);
   tearDown(() => IsometricRoomView.rendererEnabled = true);
 
+  testWidgets('rest preserves the chosen ceiling and candle lighting', (
+    tester,
+  ) async {
+    final room = RoomEditorController();
+    final settings = AppSettingsController();
+    final music = BackgroundMusicController(settingsController: settings);
+    addTearDown(room.dispose);
+    addTearDown(settings.dispose);
+    addTearDown(music.dispose);
+    room.setLightOn('candle', false);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: RoomScreen(
+            controller: room,
+            settingsController: settings,
+            musicController: music,
+            onOpenShop: () {},
+            isActive: true,
+            isChromeVisible: false,
+            isChromeInteractive: false,
+            onRevealChrome: () {},
+            onSubviewChanged: (_) {},
+          ),
+        ),
+      ),
+    );
+    tester
+        .widget<IsometricRoomView>(find.byType(IsometricRoomView))
+        .onTapBed!();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 7));
+    expect(room.isLightOn('ceiling'), isTrue);
+    expect(room.isLightOn('candle'), isFalse);
+    expect(
+      tester
+          .widget<IsometricRoomView>(find.byType(IsometricRoomView))
+          .nightMode,
+      isTrue,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('long-press owns the room until Weather is dismissed', (
     tester,
   ) async {

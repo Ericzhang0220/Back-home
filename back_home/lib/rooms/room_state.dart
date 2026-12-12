@@ -301,6 +301,8 @@ class RoomEditorController extends ChangeNotifier {
       _likesBalance = source._likesBalance,
       _nextInstanceId = source._nextInstanceId,
       _selectedItemId = source._selectedItemId {
+    _offLights.addAll(source._offLights);
+    _fixedFurnitureColliders.addAll(source._fixedFurnitureColliders);
     _definitionsById = {
       for (final definition in _catalog) definition.id: definition,
     };
@@ -326,9 +328,38 @@ class RoomEditorController extends ChangeNotifier {
 
   RoomViewPose viewPose = defaultRoomViewPose;
 
+  final Set<String> _offLights = {};
+  bool isLightOn(String id) => !_offLights.contains(id);
+  Iterable<String> get electricLightIds => [
+    'ceiling',
+    for (final item in _placedItems)
+      if (definitionFor(item.definitionId).visualKind ==
+          RoomItemVisualKind.floorLamp)
+        item.instanceId,
+  ];
+  bool get anyElectricLightOn => electricLightIds.any(isLightOn);
+  void toggleLight(String id) => setLightOn(id, !isLightOn(id));
+  void setLightOn(String id, bool on) {
+    final changed = on ? _offLights.remove(id) : _offLights.add(id);
+    if (changed) notifyListeners();
+  }
+
+  void toggleAllElectricLights() {
+    final turnOn = !anyElectricLightOn;
+    for (final id in electricLightIds) {
+      if (turnOn) {
+        _offLights.remove(id);
+      } else {
+        _offLights.add(id);
+      }
+    }
+    notifyListeners();
+  }
+
   int get likesBalance => _likesBalance;
   Map<String, dynamic> get inventoryRecord => {
     'placementVersion': 2,
+    'offLights': _offLights.toList()..sort(),
     'owned': Map<String, int>.of(_ownedCounts),
     'nextId': _nextInstanceId,
     'placed': [
@@ -395,6 +426,9 @@ class RoomEditorController extends ChangeNotifier {
       }
       nextId = data['nextId'] as int;
     }
+    _offLights
+      ..clear()
+      ..addAll((data?['offLights'] as List? ?? []).whereType<String>());
     _ownedCounts
       ..clear()
       ..addAll(counts);
@@ -494,6 +528,13 @@ class RoomEditorController extends ChangeNotifier {
     );
   }
 
+  final _fixedFurnitureColliders = <String, List<RoomPlacementBox>>{};
+
+  void setFixedFurnitureColliders(String id, List<RoomPlacementBox> boxes) {
+    _fixedFurnitureColliders[id] = List.unmodifiable(boxes);
+    notifyListeners();
+  }
+
   RoomPlacementBox placementBox(PlacedRoomItem item) => roomPlacementBox(
     definitionFor(item.definitionId),
     item.origin,
@@ -523,6 +564,12 @@ class RoomEditorController extends ChangeNotifier {
         box.x + box.extentX > roomWidth - _wallClearance + tolerance ||
         box.z - box.extentZ < _wallClearance - tolerance ||
         box.z + box.extentZ > roomDepth - _wallClearance + tolerance) {
+      return false;
+    }
+    if (windowDeskPlacementBoxes.any(box.overlaps) ||
+        _fixedFurnitureColliders.values.any(
+          (boxes) => boxes.any(box.overlaps),
+        )) {
       return false;
     }
     return !_placedItems.any(
@@ -597,8 +644,9 @@ class RoomEditorController extends ChangeNotifier {
       final origin = tryOrigin(candidate);
       if (origin == null) continue;
       final box = roomPlacementBox(design, origin, quarterTurns * 90, 0);
-      if (!box.blocksEye(viewPose.x, viewPose.y, viewPose.z, .35))
+      if (!box.blocksEye(viewPose.x, viewPose.y, viewPose.z, .35)) {
         return origin;
+      }
     }
     return null;
   }
@@ -622,6 +670,9 @@ class RoomEditorController extends ChangeNotifier {
         for (final item in edited._placedItems)
           item.copyWith(origin: item.origin.copyWith()),
       ]);
+    _offLights
+      ..clear()
+      ..addAll(edited._offLights);
     _nextInstanceId = edited._nextInstanceId;
     _selectedItemId = edited._selectedItemId;
     notifyListeners();
@@ -675,6 +726,8 @@ class RoomEditorController extends ChangeNotifier {
       definitionId: item.definitionId,
       origin: item.origin,
       rotationQuarterTurns: item.rotationQuarterTurns,
+      rotationDegrees: item.rotationDegrees,
+      elevation: item.elevation,
       ignoringInstanceId: item.instanceId,
     );
   }

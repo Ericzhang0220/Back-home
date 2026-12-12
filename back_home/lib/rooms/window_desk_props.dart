@@ -4,7 +4,7 @@ import 'package:flutter/material.dart' show Color;
 import 'package:three_js/three_js.dart' as three;
 
 /// The still life on the window seat: books against a bookend, a jar candle,
-/// a succulent, a framed photo, a pen cup, a retro radio, an open laptop, a
+/// a succulent, a framed photo, a pen cup, a digital radio, an open laptop, a
 /// notebook and a mug.
 ///
 /// Every prop is built from many small parts but merged into one vertex-coloured
@@ -15,19 +15,22 @@ import 'package:three_js/three_js.dart' as three;
 /// used to sit on, -z points at the window glass and +z into the room. The
 /// window's bottom rail sits at about z = -0.13, so nothing goes behind that.
 class WindowDeskProps {
-  WindowDeskProps._(this.root, this.radio);
+  WindowDeskProps._(this.root, this.radio, this.candle, this.flame);
 
   /// Everything; add it to the scene at the seat top.
   final three.Group root;
 
   /// The radio alone, so its tap can open the music picker.
   final three.Object3D radio;
+  final three.Object3D candle;
+  final three.Object3D flame;
 }
 
 WindowDeskProps buildWindowDeskProps() {
   final root = three.Group();
   root.add(_books()..position.setValues(-1.04, 0, 0.02));
-  root.add(_jarCandle()..position.setValues(-0.4, 0, 0.16));
+  final candle = _jarCandle()..position.setValues(-0.4, 0, 0.16);
+  root.add(candle);
   root.add(_succulent()..position.setValues(-0.08, 0, 0.0));
   root.add(
     _photoFrame()
@@ -48,7 +51,12 @@ WindowDeskProps buildWindowDeskProps() {
       ..rotation.y = -0.1,
   );
   root.add(_mug()..position.setValues(3.18, 0, 0.2));
-  return WindowDeskProps._(root, radio);
+  return WindowDeskProps._(
+    root,
+    radio,
+    candle,
+    candle.getObjectByName('candle-flame')!,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -240,9 +248,12 @@ three.Group _jarCandle() {
     openEnded: true,
   );
   // Flame: a bright core inside a warm outer teardrop.
-  glow.sphere(0.012, const Color(0xFFFFB347), y: 0.135, sy: 2.1);
-  glow.sphere(0.006, const Color(0xFFFFF3C4), y: 0.13, sy: 1.8);
-  return _group([b, glass, glow]);
+  glow.sphere(0.012, const Color(0xFFFFB347), y: 0.015, sy: 2.1);
+  glow.sphere(0.006, const Color(0xFFFFF3C4), y: 0.01, sy: 1.8);
+  final flame = _group([glow])
+    ..name = 'candle-flame'
+    ..position.y = .12;
+  return _group([b, glass])..add(flame);
 }
 
 three.Group _succulent() {
@@ -555,180 +566,65 @@ three.Group _penCup() {
 
 three.Group _radio() {
   final b = _PropBuilder();
-  final glow = _PropBuilder(unlit: true);
-  const w = 0.7, h = 0.36, d = 0.24;
-  const body = Color(0xFF8FA092);
-  const trim = Color(0xFFE9E0CF);
-  const dark = Color(0xFF3B3633);
-  const brass = Color(0xFFC9A66B);
-  const front = d / 2;
-  // Body on four little feet.
-  b.roundedBox(w, h, d, 0.045, body, y: 0.016 + h / 2, bevel: 4);
-  for (final x in [-w / 2 + 0.06, w / 2 - 0.06]) {
-    for (final z in [-d / 2 + 0.05, d / 2 - 0.05]) {
-      b.cylinder(0.018, 0.022, 0.016, dark, x: x, y: 0.008, z: z, segments: 10);
-    }
+  final display = _PropBuilder(unlit: true);
+  const shell = Color(0xFF303A3D), trim = Color(0xFFB7C2BE);
+  b.roundedBox(.66, .29, .21, .035, shell, y: .16, bevel: 5);
+  for (final x in [-.24, .24]) {
+    b.box(.07, .015, .13, const Color(0xFF161D20), x: x, y: .008);
   }
-  // Cream face plate.
-  b.roundedBox(
-    w - 0.05,
-    h - 0.06,
-    0.012,
-    0.02,
-    trim,
-    y: 0.016 + h / 2,
-    z: front,
-    bevel: 2,
-  );
-  // Speaker: woven cloth panel behind a set of slats.
-  const gx = -0.11, gy = 0.016 + h / 2;
-  b.roundedBox(
-    0.36,
-    0.22,
-    0.008,
-    0.02,
-    const Color(0xFFB9A88E),
-    x: gx,
-    y: gy,
-    z: front + 0.006,
-  );
-  for (var i = 0; i < 9; i += 1) {
-    b.box(
-      0.006,
-      0.2,
-      0.006,
-      const Color(0xFFA6957C),
-      x: gx - 0.16 + i * 0.04,
-      y: gy,
-      z: front + 0.011,
-    );
-  }
-  for (var i = 0; i < 5; i += 1) {
-    b.roundedBox(
-      0.34,
-      0.012,
-      0.012,
-      0.005,
-      body,
-      x: gx,
-      y: gy - 0.08 + i * 0.04,
-      z: front + 0.016,
-    );
-  }
-  // Tuning window with a scale, a red needle and a soft backlight.
-  const tx = 0.2, ty = 0.016 + h / 2 + 0.05;
-  b.roundedBox(0.2, 0.085, 0.01, 0.012, brass, x: tx, y: ty, z: front + 0.006);
-  glow.box(
-    0.17,
-    0.058,
-    0.002,
-    const Color(0xFFF6E2B3),
-    x: tx,
-    y: ty,
-    z: front + 0.0115,
-  );
-  for (var i = 0; i < 9; i += 1) {
-    final tall = i.isEven;
-    glow.box(
-      0.003,
-      tall ? 0.022 : 0.012,
-      0.001,
-      const Color(0xFF6B5A48),
-      x: tx - 0.07 + i * 0.0175,
-      y: ty + 0.012 - (tall ? 0.0 : 0.005),
-      z: front + 0.0128,
-    );
-  }
-  glow.box(
-    0.004,
-    0.05,
-    0.001,
-    const Color(0xFFC0392B),
-    x: tx + 0.018,
-    y: ty,
-    z: front + 0.0132,
-  );
-  // Two knobs: knurled cylinders with an indicator line.
-  for (final kx in [tx - 0.05, tx + 0.05]) {
-    final ky = 0.016 + h / 2 - 0.065;
-    b.cylinder(
-      0.032,
-      0.035,
-      0.03,
-      dark,
-      x: kx,
-      y: ky,
-      z: front + 0.02,
-      rx: math.pi / 2,
-      segments: 16,
-    );
-    for (var k = 0; k < 12; k += 1) {
-      final a = k / 12 * math.pi * 2;
-      b.box(
-        0.005,
-        0.005,
-        0.03,
-        const Color(0xFF2A2624),
-        x: kx + math.cos(a) * 0.034,
-        y: ky + math.sin(a) * 0.034,
-        z: front + 0.02,
-        rz: a,
+  // Fine speaker perforations across a brushed-metal front grille.
+  b.roundedBox(.34, .22, .008, .018, trim, x: -.12, y: .16, z: .108);
+  for (var row = 0; row < 9; row++) {
+    for (var column = 0; column < 13; column++) {
+      b.sphere(
+        .0035,
+        const Color(0xFF30383A),
+        x: -.27 + column * .025,
+        y: .065 + row * .023,
+        z: .114,
+        sz: .35,
       );
     }
-    b.cylinder(
-      0.024,
-      0.024,
-      0.006,
-      brass,
-      x: kx,
-      y: ky,
-      z: front + 0.037,
-      rx: math.pi / 2,
-      segments: 16,
-    );
-    b.box(0.004, 0.018, 0.002, dark, x: kx, y: ky + 0.01, z: front + 0.041);
   }
-  // Brass badge.
   b.roundedBox(
-    0.07,
-    0.018,
-    0.004,
-    0.004,
-    brass,
-    x: gx,
-    y: 0.016 + h - 0.045,
-    z: front + 0.008,
+    .19,
+    .10,
+    .008,
+    .012,
+    const Color(0xFF101C23),
+    x: .19,
+    y: .21,
+    z: .109,
   );
-  // Leather carry handle on two brass lugs.
-  const hy = 0.016 + h;
-  for (final x in [-0.2, 0.2]) {
-    b.roundedBox(0.04, 0.03, 0.05, 0.008, brass, x: x, y: hy + 0.008, bevel: 2);
+  // Four illuminated digital frequency bars and an FM status indicator.
+  for (var digit = 0; digit < 4; digit++) {
+    final x = .126 + digit * .039;
+    for (final y in [.185, .21, .235]) {
+      display.box(
+        .019,
+        .003,
+        .002,
+        const Color(0xFFB9E8DA),
+        x: x,
+        y: y,
+        z: .115,
+      );
+    }
+    display.box(
+      .003,
+      .049,
+      .002,
+      const Color(0xFFB9E8DA),
+      x: x + .01,
+      y: .21,
+      z: .115,
+    );
   }
-  b.torus(
-    0.2,
-    0.012,
-    const Color(0xFF6B4A36),
-    y: hy + 0.012,
-    arc: math.pi,
-    sy: 0.4,
-    tubeSegments: 24,
-  );
-  // Telescoping antenna, folded back at an angle.
-  final antenna = three.Object3D()
-    ..position.setValues(w / 2 - 0.07, hy, -d / 2 + 0.05)
-    ..rotation.set(-0.5, 0, -0.55);
-  antenna.updateMatrix();
-  final am = antenna.matrix;
-  b.sphere(0.016, const Color(0xFFBFC2C4), parent: am);
-  const chrome = Color(0xFFD5D8DA);
-  var r = 0.007, y = 0.0;
-  for (final len in [0.14, 0.13, 0.12]) {
-    b.cylinder(r, r, len, chrome, y: y + len / 2, segments: 8, parent: am);
-    y += len - 0.006;
-    r *= 0.8;
+  b.sphere(.034, trim, x: .21, y: .095, z: .115, sz: .4);
+  for (final x in [-.12, -.04, .04]) {
+    b.roundedBox(.045, .008, .025, .004, trim, x: x, y: .309);
   }
-  b.sphere(0.008, chrome, y: y, parent: am);
-  return _group([b, glow]);
+  return _group([b, display]);
 }
 
 three.Group _laptop() {

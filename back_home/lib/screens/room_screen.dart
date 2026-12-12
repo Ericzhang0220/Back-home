@@ -297,6 +297,7 @@ class _RoomScreenState extends State<RoomScreen> {
               source: music.source,
               statusMessage: music.statusMessage,
               appleMusicAvailable: music.isAppleMusicAvailable,
+              isConnecting: music.isSwitchingSource,
               onSelectBuiltIn: () => music.switchToBuiltIn(),
               onSelectAppleMusic: () => music.switchToAppleMusic(),
             );
@@ -444,7 +445,7 @@ class _RoomScreenState extends State<RoomScreen> {
               ),
               Positioned.fill(
                 child: IgnorePointer(
-                  ignoring: !_nightMode,
+                  ignoring: true,
                   child: AnimatedOpacity(
                     duration: _nightMode
                         ? _nightOverlayFadeIn
@@ -546,7 +547,7 @@ class _GoodNightOverlay extends StatelessWidget {
     final brightElementsOpacity = dimBrightElements ? 0.34 : 1.0;
 
     return DecoratedBox(
-      decoration: const BoxDecoration(color: Color(0xE9000000)),
+      decoration: const BoxDecoration(color: Colors.transparent),
       child: Stack(
         children: [
           Positioned(
@@ -847,6 +848,7 @@ class _RadioSheet extends StatelessWidget {
     required this.source,
     required this.statusMessage,
     required this.appleMusicAvailable,
+    required this.isConnecting,
     required this.onSelectBuiltIn,
     required this.onSelectAppleMusic,
   });
@@ -854,8 +856,9 @@ class _RadioSheet extends StatelessWidget {
   final MusicSource source;
   final String statusMessage;
   final bool appleMusicAvailable;
+  final bool isConnecting;
   final VoidCallback onSelectBuiltIn;
-  final VoidCallback onSelectAppleMusic;
+  final Future<bool> Function() onSelectAppleMusic;
 
   @override
   Widget build(BuildContext context) {
@@ -910,6 +913,7 @@ class _RadioSheet extends StatelessWidget {
                 title: 'Back Home playlist',
                 detail: 'The built-in tracks that ship with the app.',
                 selected: source == MusicSource.builtIn,
+                enabled: !isConnecting,
                 onTap: () {
                   onSelectBuiltIn();
                   Navigator.of(context).pop();
@@ -919,14 +923,18 @@ class _RadioSheet extends StatelessWidget {
               _RadioOption(
                 icon: Icons.apple_rounded,
                 title: 'Apple Music favorites',
-                detail: appleMusicAvailable
+                detail: isConnecting
+                    ? 'Connecting to Apple Music…'
+                    : appleMusicAvailable
                     ? 'Shuffle songs from your Apple Music library.'
                     : 'Not available on this device.',
                 selected: source == MusicSource.appleMusic,
-                enabled: appleMusicAvailable,
-                onTap: () {
-                  onSelectAppleMusic();
-                  Navigator.of(context).pop();
+                enabled: appleMusicAvailable && !isConnecting,
+                onTap: () async {
+                  final connected = await onSelectAppleMusic();
+                  if (connected && context.mounted) {
+                    Navigator.of(context).pop();
+                  }
                 },
               ),
             ],

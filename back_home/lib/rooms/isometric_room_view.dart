@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:three_js/three_js.dart' as three;
 
 import 'furniture_models.dart';
+import 'candle_motion.dart';
 import 'outdoor_landscape.dart';
 import 'ios_room_gesture_policy.dart';
 import 'room_camera_focus.dart';
@@ -15,9 +16,9 @@ import 'sky_moon.dart';
 import 'sky_stars.dart';
 import 'sky_sun.dart';
 import 'sky_weather.dart';
-import 'window_desk_props.dart';
+import 'window_desk_furniture.dart';
 
-enum _RoomTapTarget { desk, bed, radio, window }
+enum _RoomTapTarget { desk, bed, radio, window, lightSwitch }
 
 typedef _CameraViewState = ({
   three.Vector3 panOffset,
@@ -234,6 +235,18 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
   SkyMoon? _skyMoon;
   final three.Vector3 _moonFacing = three.Vector3();
   _SkyLook? _activeSkyLook;
+  final _candleMotion = CandleMotion();
+  three.Object3D? _candleFlame;
+  final _flameWorld = three.Vector3();
+  three.PointLight? _candleLight;
+  three.AmbientLight? _roomAmbient;
+  three.HemisphereLight? _roomHemisphere;
+  three.DirectionalLight? _daylight;
+  three.Mesh? _ceilingBulb;
+  final _electricLamps = <String, three.PointLight>{};
+  final _lightRockers = <String, three.Mesh>{};
+  bool _lightPromptOpen = false;
+
   final List<three.Group> _skyCloudGroups = [];
   final List<three.Mesh> _skyRainDrops = [];
   double _liveSkyUpdateElapsed = 0;
@@ -644,6 +657,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
   }
 
   void _handleControllerChanged() {
+    _syncRoomLighting();
     if (_sceneReady) {
       _syncSceneWithController();
     }
@@ -766,6 +780,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
 
   void _animateCamera(double dt) {
     _animateSky(dt);
+    _animateCandle(dt);
     if (!_cameraPosed) {
       return;
     }
@@ -972,10 +987,12 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
     const pendantY = 3.55;
 
     final ambient = three.AmbientLight(0xe8d8c8, 0.3);
+    _roomAmbient = ambient;
     scene.add(ambient);
 
     final hemi = three.HemisphereLight(0xf0deca, 0x2e221c, 0.44);
     hemi.position.setValues(0, 10, 0);
+    _roomHemisphere = hemi;
     scene.add(hemi);
 
     final keyLight = three.DirectionalLight(0xffead0, 1.18);
@@ -997,11 +1014,13 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
       ..near = 0.5
       ..far = 34;
     shadowCamera.updateProjectionMatrix();
+    _daylight = keyLight;
     scene.add(keyLight);
     scene.add(keyLight.target!);
 
     final warmLamp = three.PointLight(0xf3bea0, 0.72, 14, 2);
     warmLamp.position.setValues(pendantX, pendantY, pendantZ);
+    _electricLamps['ceiling'] = warmLamp;
     scene.add(warmLamp);
 
     final platform = _box(
@@ -1101,6 +1120,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
     )..position.setValues(0, 4.9, 0);
     scene.add(ceiling);
 
+    final fixedFurnitureStart = scene.children.length;
     _addSlopedCeilingDetails(scene, roomDepth);
 
     await _yieldSceneStep();
@@ -1164,40 +1184,8 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
     scene.add(mullion);
     _registerRoomTapSurface(mullion, _RoomTapTarget.window);
 
-    final windowSeat = _box(
-      width: 5.1,
-      height: 0.34,
-      depth: 1.1,
-      color: const Color(0xFF5C4337),
-      receiveShadow: true,
-    )..position.setValues(1.0, 0.7, -roomDepth / 2 + 0.58);
-    scene.add(windowSeat);
-    _registerRoomTapSurface(windowSeat, _RoomTapTarget.desk);
-
-    final windowSeatBase = _box(
-      width: 5.2,
-      height: 0.78,
-      depth: 1.04,
-      color: const Color(0xFFB7A695),
-      receiveShadow: true,
-    )..position.setValues(1.0, 0.25, -roomDepth / 2 + 0.6);
-    scene.add(windowSeatBase);
-    _registerRoomTapSurface(windowSeatBase, _RoomTapTarget.desk);
-
     _addRadiator(scene, roomDepth);
-    final deskAccessoriesStart = scene.children.length;
-
     _addDeskProps(scene, roomDepth);
-
-    // Match visible accessories instead of covering the lower window with a
-    // tall invisible desk box. The radio's own target keeps its separate action.
-    for (final accessory in scene.children.skip(deskAccessoriesStart)) {
-      if (_resolveRoomTapTarget(accessory) != null) {
-        continue;
-      }
-      _registerRoomTapSurface(accessory, _RoomTapTarget.desk);
-    }
-    _addDeskStool(scene, roomDepth);
 
     final pendantStem = _box(
       width: 0.05,
@@ -1220,9 +1208,44 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
           ..position.setValues(pendantX, pendantY, pendantZ)
           // The luminous globe must not silhouette itself in the room light.
           ..castShadow = false;
+    final pendantHit =
+        three.Mesh(
+            three.BoxGeometry(.9, .9, .9),
+            three.MeshBasicMaterial.fromMap({
+              'transparent': true,
+              'opacity': 0.0,
+              'depthWrite': false,
+            }),
+          )
+          ..position.setValues(pendantX, pendantY, pendantZ)
+          ..userData['lightId'] = 'ceiling';
+    scene.add(pendantHit);
+    _registerRoomTapSurface(pendantHit, _RoomTapTarget.lightSwitch);
+    _ceilingBulb = pendant;
+    pendant.userData['lightId'] = 'ceiling';
+    _registerRoomTapSurface(pendant, _RoomTapTarget.lightSwitch);
     scene.add(pendant);
+    final pendantSwitch = _buildLightSwitch('ceiling')
+      ..position.setValues(pendantX + .42, pendantY - .45, pendantZ);
+    scene.add(pendantSwitch);
+    final pullCord = _box(
+      width: .015,
+      height: .45,
+      depth: .015,
+      color: const Color(0xFF473B32),
+    )..position.setValues(pendantX + .42, pendantY - .18, pendantZ);
+    scene.add(pullCord);
 
     _addDecorDoor(scene, roomWidth, roomDepth);
+    scene.add(
+      _buildLightSwitch('all')
+        ..position.setValues(roomWidth / 2 - .32, 1.25, 1.55)
+        ..rotation.y = -math.pi / 2,
+    );
+    widget.controller.setFixedFurnitureColliders('roomFixtures', [
+      for (final object in scene.children.skip(fixedFurnitureStart))
+        ...roomPlacementBoxesForObject(object),
+    ]);
     _rebuildSky();
     _syncSkyClock();
 
@@ -1332,6 +1355,10 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
   }
 
   void _buildSofaMeshColliders(three.Object3D sectional, three.Scene scene) {
+    widget.controller.setFixedFurnitureColliders(
+      'sectional',
+      roomPlacementBoxesForObject(sectional),
+    );
     _sofaColliders.clear();
     for (final mesh in _sofaColliderMeshes) {
       scene.remove(mesh);
@@ -1563,6 +1590,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
       threeJs.scene.add(landscape.group);
     }
     landscape.relight(_outdoorLight(time, _activeSkyLook!, widget.skyWeather));
+    _syncRoomLighting();
   }
 
   // Auto mode rebuilds atmospheric colours periodically while the animation
@@ -2045,14 +2073,184 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
     )..position.setValues(x, y, z);
   }
 
+  String? _lightIdForObject(three.Object3D? object) {
+    while (object != null) {
+      final id = object.userData['lightId'];
+      if (id is String) return id;
+      object = object.parent;
+    }
+    return null;
+  }
+
+  three.Group _buildLightSwitch(String id) {
+    final group = three.Group()..userData['lightId'] = id;
+    group.add(
+      _box(
+        width: .18,
+        height: .24,
+        depth: .035,
+        color: const Color(0xFFEDE7DD),
+      ),
+    );
+    final rocker = _box(
+      width: .105,
+      height: .15,
+      depth: .035,
+      color: const Color(0xFFB7CBB0),
+      z: .025,
+    );
+    group.add(rocker);
+    _lightRockers[id] = rocker;
+    _registerRoomTapSurface(group, _RoomTapTarget.lightSwitch);
+    return group;
+  }
+
+  Future<void> _requestLightToggle(String id, three.Vector3? anchor) async {
+    if (_lightPromptOpen || !mounted) return;
+    final on = id == 'all'
+        ? widget.controller.anyElectricLightOn
+        : widget.controller.isLightOn(id);
+    final action = id == 'candle'
+        ? (on ? 'Extinguish' : 'Light')
+        : (on ? 'Turn off' : 'Turn on');
+    final name = id == 'all'
+        ? 'all electric lights'
+        : id == 'candle'
+        ? 'the candle'
+        : id == 'ceiling'
+        ? 'the ceiling light'
+        : 'this lamp';
+    final view = context.findRenderObject() as RenderBox?;
+    final overlay =
+        Navigator.of(context).overlay?.context.findRenderObject() as RenderBox?;
+    if (view == null || overlay == null) return;
+    final point = anchor?.clone();
+    point?.project(_camera);
+    final local = point == null
+        ? Offset(view.size.width / 2, view.size.height / 2)
+        : Offset(
+            (point.x + 1) * view.size.width / 2,
+            (1 - point.y) * view.size.height / 2,
+          );
+    final position = overlay.globalToLocal(view.localToGlobal(local));
+    _lightPromptOpen = true;
+    try {
+      final confirmed = await showMenu<bool>(
+        context: context,
+        position: RelativeRect.fromRect(
+          Rect.fromLTWH(position.dx + 12, position.dy - 22, 0, 0),
+          Offset.zero & overlay.size,
+        ),
+        constraints: const BoxConstraints.tightFor(width: 44),
+        menuPadding: EdgeInsets.zero,
+        color: const Color(0xFFF8EFE4),
+        surfaceTintColor: Colors.transparent,
+        elevation: 2,
+        shape: const CircleBorder(),
+        semanticLabel: '$action $name',
+        items: [
+          PopupMenuItem<bool>(
+            value: true,
+            height: 44,
+            padding: EdgeInsets.zero,
+            child: Tooltip(
+              message: '$action $name',
+              child: const Center(
+                child: Icon(
+                  Icons.power_settings_new_rounded,
+                  size: 22,
+                  color: Color(0xFFAF6948),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+      if (confirmed == true && mounted) {
+        if (id == 'all') {
+          widget.controller.toggleAllElectricLights();
+        } else {
+          widget.controller.toggleLight(id);
+        }
+      }
+    } finally {
+      _lightPromptOpen = false;
+    }
+  }
+
+  void _syncRoomLighting() {
+    final day = _activeSkyLook?.daylight ?? .5;
+    _roomAmbient?.intensity = .018 + .2 * day;
+    _roomHemisphere?.intensity = .025 + .42 * day;
+    _daylight?.intensity = .025 + 1.18 * day;
+    for (final entry in _electricLamps.entries) {
+      entry.value.intensity = widget.controller.isLightOn(entry.key)
+          ? (entry.key == 'ceiling' ? .72 : .35)
+          : 0;
+    }
+    _ceilingBulb?.material?.emissiveIntensity =
+        widget.controller.isLightOn('ceiling') ? .7 : 0;
+    _candleFlame?.visible = widget.controller.isLightOn('candle');
+    _candleLight?.intensity = widget.controller.isLightOn('candle') ? .22 : 0;
+    for (final entry in _lightRockers.entries) {
+      final on = entry.key == 'all'
+          ? widget.controller.anyElectricLightOn
+          : widget.controller.isLightOn(entry.key);
+      entry.value.rotation.x = on ? -.12 : .12;
+      entry.value.material!.color = three.Color.fromHex32(
+        on ? 0xB7CBB0 : 0x81796F,
+      );
+    }
+  }
+
+  void _animateCandle(double dt) {
+    final flame = _candleFlame;
+    if (flame == null || !widget.isActive) return;
+    flame.updateWorldMatrix(true, false);
+    _flameWorld.setFromMatrixPosition(flame.matrixWorld);
+    final lit = widget.controller.isLightOn('candle');
+    final extinguish = _candleMotion.advance(
+      dt,
+      cameraX: _camera.position.x,
+      cameraY: _camera.position.y,
+      cameraZ: _camera.position.z,
+      flameX: _flameWorld.x,
+      flameY: _flameWorld.y,
+      flameZ: _flameWorld.z,
+      lit: lit,
+    );
+    if (extinguish && lit) {
+      widget.controller.setLightOn('candle', false);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('The draft blew out the candle. Tap it to relight.'),
+            duration: Duration(seconds: 3),
+          ),
+        );
+      }
+    }
+    flame.rotation.set(_candleMotion.leanZ, 0, -_candleMotion.leanX);
+    flame.scale.setValues(1, _candleMotion.brightness, 1);
+    _candleLight?.intensity = widget.controller.isLightOn('candle')
+        ? .22 * _candleMotion.brightness
+        : 0;
+  }
+
   void _addDeskProps(three.Scene scene, double roomDepth) {
     final deskZ = -roomDepth / 2 + 0.36;
 
     // Seat top is y 0.87 (window seat centre 0.7 + half its 0.34 height).
-    final props = buildWindowDeskProps();
-    props.root.position.setValues(0, 0.87, deskZ);
+    final props = buildWindowDeskFurniture(roomDepth: roomDepth);
     scene.add(props.root);
+    _registerRoomTapSurface(props.root, _RoomTapTarget.desk);
     _registerRoomTapSurface(props.radio, _RoomTapTarget.radio);
+    _candleFlame = props.flame;
+    props.candle.userData['lightId'] = 'candle';
+    _registerRoomTapSurface(props.candle, _RoomTapTarget.lightSwitch);
+    _candleLight = three.PointLight(0xffb45a, .22, 4.2, 2)
+      ..position.setValues(0, .15, 0);
+    props.candle.add(_candleLight!);
 
     // Invisible hit box around the radio so tapping it opens the music picker.
     // A touch larger than the body; normal depth ordering still applies.
@@ -2066,34 +2264,6 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
       y: 1.12,
       z: deskZ + 0.05,
     );
-  }
-
-  void _addDeskStool(three.Scene scene, double roomDepth) {
-    final stool =
-        three.Mesh(
-            three.CylinderGeometry(0.34, 0.38, 0.32, 22),
-            three.MeshPhongMaterial.fromMap({
-              'color': _hex(const Color(0xFF6F7E69)),
-            }),
-          )
-          ..position.setValues(0.65, 0.66, -roomDepth / 2 + 1.35)
-          ..castShadow = true;
-    scene.add(stool);
-    _registerRoomTapSurface(stool, _RoomTapTarget.desk);
-
-    for (final x in const [0.43, 0.87]) {
-      final leg = _box(
-        width: 0.06,
-        height: 0.34,
-        depth: 0.06,
-        color: const Color(0xFF3A2A24),
-        x: x,
-        y: 0.34,
-        z: -roomDepth / 2 + 1.35,
-      );
-      scene.add(leg);
-      _registerRoomTapSurface(leg, _RoomTapTarget.desk);
-    }
   }
 
   void _registerRoomTapSurface(three.Object3D object, _RoomTapTarget target) {
@@ -2230,6 +2400,14 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
       furniture: _sceneFurniture.values.map((item) => item.root).toList(),
       surfaces: _roomTapTargets,
     );
+    if (!widget.canMoveFurniture &&
+        _resolveRoomTapTarget(hit?.object) == _RoomTapTarget.lightSwitch) {
+      _pendingTapTarget = _RoomTapTarget.lightSwitch;
+      _pendingTapAnchor = hit?.point?.clone();
+      _pendingFocusIdentity = _lightIdForObject(hit?.object);
+      _beginCameraTiltCandidate(event);
+      return;
+    }
     final sceneFurniture = _resolveSceneFurniture(hit?.object);
     if (sceneFurniture == null) {
       _pendingTapTarget = _resolveRoomTapTarget(hit?.object);
@@ -2349,7 +2527,6 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
       z: draggedWorld.z,
     );
 
-    _dragPreviewOrigin = previewOrigin;
     _dragPreviewValid = widget.controller.canOccupy(
       definitionId: placed.definitionId,
       origin: previewOrigin,
@@ -2358,6 +2535,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
       elevation: placed.elevation,
       ignoringInstanceId: placed.instanceId,
     );
+    if (_dragPreviewValid) _dragPreviewOrigin = previewOrigin;
     _syncSceneWithController();
     return true;
   }
@@ -2402,7 +2580,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
     } else if (_activeDragItemId != null) {
       if (!isTap && _pointerTravel > 10) {
         if (event != null) _updateDragPreview(event);
-        if (_dragPreviewOrigin != null && _dragPreviewValid) {
+        if (_dragPreviewOrigin != null) {
           widget.controller.movePlacedItem(
             _activeDragItemId!,
             _dragPreviewOrigin!,
@@ -2685,6 +2863,11 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
 
     for (final instanceId in sceneIds) {
       if (!currentIds.contains(instanceId)) {
+        _electricLamps.remove(instanceId);
+        _lightRockers.remove(instanceId);
+        _roomTapTargets.removeWhere(
+          (object) => object.userData['lightId'] == instanceId,
+        );
         final removed = _sceneFurniture.remove(instanceId);
         if (removed != null) {
           _threeJs!.scene.remove(removed.root);
@@ -2918,6 +3101,27 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
     final visualRoot = _buildFurnitureVisual(definition);
     root.add(selectionPlate);
     root.add(visualRoot);
+    if (definition.visualKind == RoomItemVisualKind.floorLamp) {
+      final bounds = three.BoundingBox().setFromObject(visualRoot);
+      final lamp = three.PointLight(0xffd8a0, .35, 6, 2)
+        ..position.setValues(
+          (bounds.min.x + bounds.max.x) / 2,
+          bounds.max.y - .12,
+          (bounds.min.z + bounds.max.z) / 2,
+        );
+      _electricLamps[item.instanceId] = lamp;
+      root.add(lamp);
+      root.add(
+        _buildLightSwitch(item.instanceId)
+          ..position.setValues(
+            bounds.max.x - .04,
+            math.min(.65, bounds.max.y * .65),
+            bounds.max.z + .05,
+          )
+          ..scale.setValues(.65, .65, .65),
+      );
+      _syncRoomLighting();
+    }
     _threeJs!.scene.add(root);
 
     return _SceneFurniture(
@@ -3015,6 +3219,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
     return switch (definition.visualKind) {
       RoomItemVisualKind.bed => _RoomTapTarget.bed,
       RoomItemVisualKind.vanity => _RoomTapTarget.desk,
+      RoomItemVisualKind.floorLamp => _RoomTapTarget.lightSwitch,
       _ => null,
     };
   }
@@ -3058,12 +3263,18 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
     if (target == null) {
       return;
     }
+    if (target == _RoomTapTarget.lightSwitch) {
+      if (focusIdentity != null) {
+        unawaited(_requestLightToggle(focusIdentity, anchor));
+      }
+      return;
+    }
     if (target != _RoomTapTarget.radio && target != _RoomTapTarget.window) {
       final isFocused = switch (target) {
         _RoomTapTarget.window => widget.outsideView,
         _RoomTapTarget.desk => widget.deskFocused,
         _RoomTapTarget.bed => widget.nightMode,
-        _RoomTapTarget.radio => false,
+        _RoomTapTarget.radio || _RoomTapTarget.lightSwitch => false,
       };
       if (!_focusShortcuts.shouldFocus((
         target,
@@ -3074,6 +3285,8 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
     }
     _focusAnchor = anchor?.clone();
     switch (target) {
+      case _RoomTapTarget.lightSwitch:
+        return;
       case _RoomTapTarget.desk:
         if (widget.deskFocused && !widget.nightMode) {
           _cameraShortcutPending = true;

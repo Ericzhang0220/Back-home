@@ -4,6 +4,7 @@ import 'package:three_js/three_js.dart' as three;
 
 import 'furniture_models.dart';
 import 'room_state.dart';
+import 'window_desk_furniture.dart';
 
 typedef RoomViewPose = ({
   double x,
@@ -69,6 +70,43 @@ RoomPlacementBox roomPlacementBox(
   );
 }
 
+/// Mesh bounds are measured in the same world frame as the renderer, then
+/// converted to the placement grid. Separate meshes retain usable open spaces.
+List<RoomPlacementBox> roomPlacementBoxesForObject(three.Object3D root) {
+  root.updateMatrixWorld(true);
+  final boxes = <RoomPlacementBox>[];
+  root.traverse((object) {
+    if (object is! three.Mesh || object.material?.opacity == 0) return;
+    final bounds = three.BoundingBox().setFromObject(object);
+    if (bounds.isEmpty()) return;
+    boxes.add(
+      RoomPlacementBox(
+        x:
+            (bounds.min.x + bounds.max.x) / 2 +
+            RoomEditorController.roomWidth / 2,
+        z:
+            (bounds.min.z + bounds.max.z) / 2 +
+            RoomEditorController.roomDepth / 2,
+        bottom: bounds.min.y,
+        top: bounds.max.y,
+        halfWidth: (bounds.max.x - bounds.min.x) / 2,
+        halfDepth: (bounds.max.z - bounds.min.z) / 2,
+        heading: 0,
+      ),
+    );
+  });
+  return boxes;
+}
+
+final List<RoomPlacementBox> windowDeskPlacementBoxes = (() {
+  final furniture = buildWindowDeskFurniture(
+    roomDepth: RoomEditorController.roomDepth.toDouble(),
+  );
+  final boxes = roomPlacementBoxesForObject(furniture.root);
+  furniture.root.dispose();
+  return List<RoomPlacementBox>.unmodifiable(boxes);
+})();
+
 class RoomPlacementBox {
   const RoomPlacementBox({
     required this.x,
@@ -92,8 +130,9 @@ class RoomPlacementBox {
 
   bool overlaps(RoomPlacementBox other) {
     const tolerance = .001;
-    if (top <= other.bottom + tolerance || bottom >= other.top - tolerance)
+    if (top <= other.bottom + tolerance || bottom >= other.top - tolerance) {
       return false;
+    }
     for (final angle in [
       heading,
       heading + math.pi / 2,
@@ -104,8 +143,9 @@ class RoomPlacementBox {
       final axisZ = -math.sin(angle);
       final distance = ((x - other.x) * axisX + (z - other.z) * axisZ).abs();
       if (distance >=
-          _extent(axisX, axisZ) + other._extent(axisX, axisZ) - tolerance)
+          _extent(axisX, axisZ) + other._extent(axisX, axisZ) - tolerance) {
         return false;
+      }
     }
     return true;
   }

@@ -2,9 +2,75 @@ import 'dart:math' as math;
 
 import 'package:back_home/rooms/isometric_room_view.dart';
 import 'package:back_home/rooms/room_state.dart';
+import 'package:back_home/rooms/room_placement.dart';
+import 'package:back_home/rooms/window_desk_furniture.dart';
+import 'package:three_js/three_js.dart' as three;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('window stool clears the cabinet and has four grounded legs', () {
+    final furniture = buildWindowDeskFurniture(roomDepth: 16);
+    addTearDown(furniture.root.dispose);
+    final stool = furniture.root.children.last;
+    final seat = roomPlacementBoxesForObject(stool).first;
+    for (final cabinet in furniture.root.children.take(2)) {
+      expect(
+        seat.overlaps(roomPlacementBoxesForObject(cabinet).single),
+        isFalse,
+      );
+    }
+    final legs = stool.children.skip(1).toList();
+    expect(legs, hasLength(4));
+    furniture.root.updateMatrixWorld(true);
+    for (final leg in legs) {
+      final bounds = three.BoundingBox().setFromObject(leg);
+      expect(bounds.min.y, closeTo(.04, .00001));
+      expect(bounds.max.y, closeTo(seat.bottom, .00001));
+    }
+  });
+
+  test(
+    'placement rejects fixed furniture and copies imported colliders into editing',
+    () {
+      final room = RoomEditorController();
+      addTearDown(room.dispose);
+      expect(
+        room.canOccupy(
+          definitionId: 'cloud-ottoman',
+          origin: const GridPoint(5, .2),
+          rotationQuarterTurns: 0,
+        ),
+        isFalse,
+      );
+      expect(
+        room.canOccupy(
+          definitionId: 'cloud-ottoman',
+          origin: const GridPoint(5.15, 1.15),
+          rotationQuarterTurns: 0,
+        ),
+        isFalse,
+      );
+      final added = room.addOwnedItemForEditing(
+        'cloud-ottoman',
+        preferredOrigin: const GridPoint(7, 10),
+      );
+      expect(added.isSuccess, isTrue);
+      final item = room.placedItemById(added.instanceId!)!;
+      room.setFixedFurnitureColliders('sectional', [room.placementBox(item)]);
+      final draft = RoomEditorController.editing(room);
+      addTearDown(draft.dispose);
+      expect(draft.isPlacedItemValid(item.instanceId), isFalse);
+      expect(
+        draft.movePlacedItem(item.instanceId, const GridPoint(7, 12)).isSuccess,
+        isTrue,
+      );
+      expect(
+        draft.movePlacedItem(item.instanceId, item.origin).isSuccess,
+        isFalse,
+      );
+    },
+  );
+
   test('landscape room FOV avoids an ultra-wide distorted view', () {
     final verticalFov = roomVerticalFovForAspect(64, 16 / 9);
     final horizontalFov =
@@ -126,13 +192,16 @@ void main() {
     final controller = RoomEditorController();
     final draft = RoomEditorController.editing(controller);
 
-    draft.movePlacedItem('item-1', const GridPoint(0, 8));
+    expect(
+      draft.movePlacedItem('item-1', const GridPoint(.5, 9)).isSuccess,
+      isTrue,
+    );
 
     expect(controller.placedItemById('item-1')?.origin, const GridPoint(3, 3));
 
     controller.applyEditSession(draft);
 
-    expect(controller.placedItemById('item-1')?.origin, const GridPoint(0, 8));
+    expect(controller.placedItemById('item-1')?.origin, const GridPoint(.5, 9));
   });
 
   test('editing placement can start at a freeform preferred position', () {
@@ -142,14 +211,14 @@ void main() {
 
     final result = draft.addOwnedItemForEditing(
       'fern-tree',
-      preferredOrigin: const GridPoint(3, 3),
+      preferredOrigin: const GridPoint(8, 10),
     );
 
     expect(result.isSuccess, isTrue);
     expect(result.instanceId, isNotNull);
     expect(
       draft.placedItemById(result.instanceId!)?.origin,
-      const GridPoint(3, 3),
+      const GridPoint(8, 10),
     );
     expect(draft.hasValidLayout, isTrue);
   });
