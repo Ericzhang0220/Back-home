@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:music_kit/music_kit.dart';
 
 import '../settings/app_settings_controller.dart';
@@ -49,6 +50,13 @@ class BackgroundMusicController extends ChangeNotifier {
   StreamSubscription<MusicPlayerState>? _playerStateSubscription;
   StreamSubscription<MusicPlayerQueue>? _playerQueueSubscription;
   StreamSubscription<void>? _localCompleteSubscription;
+  AppLifecycleListener? _lifecycleListener;
+  Timer? _externalAudioTimer;
+  Future<void>? _localPlaybackTask;
+  bool _externalAudioCheckInProgress = false;
+  bool _localAudioConfigured = false;
+  bool _yieldingToExternalAudio = false;
+  bool _initialized = false;
 
   MusicSource _source = MusicSource.builtIn;
   int _builtInIndex = 0;
@@ -74,9 +82,10 @@ class BackgroundMusicController extends ChangeNotifier {
   /// Starts the built-in playlist. Apple Music is *not* touched here — it only
   /// starts once the player opts in through [switchToAppleMusic].
   Future<void> initialize() async {
-    if (_isDisposed) {
+    if (_isDisposed || _initialized) {
       return;
     }
+    _initialized = true;
 
     try {
       // We advance the playlist ourselves on completion, so stop (don't loop)
@@ -88,6 +97,22 @@ class BackgroundMusicController extends ChangeNotifier {
         }
       });
       await _startBuiltIn();
+      if (!_isDisposed && _supportsAppleMusic) {
+        _lifecycleListener = AppLifecycleListener(
+          onResume: () {
+            unawaited(_monitorExternalAudio());
+            _startExternalAudioTimer();
+          },
+          onInactive: _stopExternalAudioTimer,
+          onHide: _stopExternalAudioTimer,
+          onPause: _stopExternalAudioTimer,
+        );
+        if (WidgetsBinding.instance.lifecycleState == null ||
+            WidgetsBinding.instance.lifecycleState ==
+                AppLifecycleState.resumed) {
+          _startExternalAudioTimer();
+        }
+      }
     } catch (_) {
       _setStatus('Background music could not start on this device.');
     }
@@ -104,6 +129,8 @@ class BackgroundMusicController extends ChangeNotifier {
     }
 
     _isDisposed = true;
+    _stopExternalAudioTimer();
+    _lifecycleListener?.dispose();
     _settingsController.removeListener(_handleSettingsChanged);
     unawaited(_playerStateSubscription?.cancel());
     unawaited(_playerQueueSubscription?.cancel());
@@ -135,6 +162,7 @@ class BackgroundMusicController extends ChangeNotifier {
       try {
         // Keep the selected source unchanged until permission and playback
         // succeed. Await pausing so the two players cannot overlap.
+        await _localPlaybackTask;
         await _localPlayer.pause();
         await _ensureAppleInitialized();
         if (!_appleAttemptFailed && await _ensureFavoritesPlaying()) {
@@ -173,18 +201,46 @@ class BackgroundMusicController extends ChangeNotifier {
       }
     }
     _source = MusicSource.builtIn;
+    _localAudioConfigured = false;
     _currentTrackTitle = null;
     _currentTrackSubtitle = null;
     await _startBuiltIn();
-    notifyListeners();
+    if (!_isDisposed) notifyListeners();
   }
 
   // === Built-in playlist ===================================================
 
-  Future<void> _startBuiltIn() async {
-    if (_isDisposed) {
-      return;
+  // Serialize local playback so a volume change or foreground check cannot
+  // resume an older request after a newer external-music check has paused it.
+  Future<void> _enqueueLocalPlayback(Future<void> Function() action) {
+    final task = (_localPlaybackTask ?? Future<void>.value()).then((_) async {
+      if (_isDisposed || _source != MusicSource.builtIn) return;
+      await action();
+    });
+    _localPlaybackTask = task.catchError((Object error) {
+      debugPrint('Background music update failed: $error');
+    });
+    return task;
+  }
+
+  Future<void> _startBuiltIn() =>
+      _enqueueLocalPlayback(() => _updateBuiltInPlayback(restart: true));
+
+  Future<void> _updateBuiltInPlayback({bool restart = false}) async {
+    if (_supportsAppleMusic && !_localAudioConfigured) {
+      // Preserve the user's external playback even before the first check.
+      await _localPlayer.setAudioContext(
+        AudioContext(
+          iOS: AudioContextIOS(
+            category: AVAudioSessionCategory.playback,
+            options: {AVAudioSessionOptions.mixWithOthers},
+          ),
+        ),
+      );
+      _localAudioConfigured = true;
     }
+    if (await _yieldToExternalAudio()) return;
+    if (_isDisposed || _source != MusicSource.builtIn) return;
 
     final volume = _settingsController.musicVolume;
     await _localPlayer.setVolume(volume);
@@ -196,17 +252,82 @@ class BackgroundMusicController extends ChangeNotifier {
       return;
     }
 
-    await _playBuiltInTrack(_builtInIndex);
+    if (!restart && _localPlayer.state == PlayerState.playing) return;
+    if (!restart && _localStarted && _localPlayer.state == PlayerState.paused) {
+      await _localPlayer.resume();
+    } else {
+      await _playBuiltInTrack(_builtInIndex);
+    }
     _setStatus('Playing the Back Home playlist.');
   }
 
+  Future<bool> _yieldToExternalAudio() async {
+    var externalAudioPlaying = false;
+    if (_supportsAppleMusic) {
+      try {
+        externalAudioPlaying =
+            await _favoritesChannel.invokeMethod<bool>(
+              'isExternalAudioPlaying',
+            ) ??
+            false;
+      } on MissingPluginException {
+        externalAudioPlaying = _yieldingToExternalAudio;
+      } on PlatformException {
+        externalAudioPlaying = _yieldingToExternalAudio;
+      }
+    }
+    if (_isDisposed || _source != MusicSource.builtIn) return true;
+    _yieldingToExternalAudio = externalAudioPlaying;
+    if (!externalAudioPlaying) return false;
+    if (_localPlayer.state == PlayerState.playing) await _localPlayer.pause();
+    _setStatus('Background music is paused while another app plays.');
+    return true;
+  }
+
+  void _startExternalAudioTimer() {
+    _stopExternalAudioTimer();
+    _externalAudioTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+      unawaited(_monitorExternalAudio());
+    });
+  }
+
+  void _stopExternalAudioTimer() {
+    _externalAudioTimer?.cancel();
+    _externalAudioTimer = null;
+  }
+
+  Future<void> _monitorExternalAudio() async {
+    if (_isDisposed ||
+        _isSwitchingSource ||
+        _externalAudioCheckInProgress ||
+        _source != MusicSource.builtIn) {
+      return;
+    }
+    _externalAudioCheckInProgress = true;
+    try {
+      await _enqueueLocalPlayback(() async {
+        if (_isSwitchingSource) return;
+        final wasYielding = _yieldingToExternalAudio;
+        if (!await _yieldToExternalAudio() && wasYielding) {
+          await _updateBuiltInPlayback();
+        }
+      });
+    } catch (error) {
+      debugPrint('External audio check failed: $error');
+    } finally {
+      _externalAudioCheckInProgress = false;
+    }
+  }
+
   Future<void> _playBuiltInTrack(int index) async {
+    if (_isDisposed || _source != MusicSource.builtIn) return;
     _builtInIndex = index % _builtInTracks.length;
     _localStarted = true;
     await _localPlayer.play(
       AssetSource(_builtInTracks[_builtInIndex]),
       volume: _settingsController.musicVolume,
     );
+    if (_isDisposed) return;
     _currentTrackTitle = 'Back Home playlist';
     _currentTrackSubtitle =
         'Track ${_builtInIndex + 1} of ${_builtInTracks.length}';
@@ -217,7 +338,10 @@ class BackgroundMusicController extends ChangeNotifier {
     if (_isDisposed || _isSwitchingSource || _source != MusicSource.builtIn) {
       return;
     }
-    await _playBuiltInTrack(_builtInIndex + 1);
+    await _enqueueLocalPlayback(() async {
+      if (_isSwitchingSource || await _yieldToExternalAudio()) return;
+      await _playBuiltInTrack(_builtInIndex + 1);
+    });
   }
 
   // === Settings (volume) ===================================================
@@ -232,19 +356,7 @@ class BackgroundMusicController extends ChangeNotifier {
     }
 
     if (_source == MusicSource.builtIn) {
-      final volume = _settingsController.musicVolume;
-      await _localPlayer.setVolume(volume);
-      if (volume <= 0) {
-        await _localPlayer.pause();
-        _setStatus('Background music is muted in Back Home.');
-      } else if (_localPlayer.state == PlayerState.playing) {
-        // Already playing — the volume change above is all that's needed.
-      } else if (_localStarted && _localPlayer.state == PlayerState.paused) {
-        await _localPlayer.resume();
-        _setStatus('Playing the Back Home playlist.');
-      } else {
-        await _startBuiltIn();
-      }
+      await _enqueueLocalPlayback(_updateBuiltInPlayback);
       return;
     }
 

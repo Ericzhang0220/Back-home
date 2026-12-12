@@ -83,7 +83,6 @@ class _RoomScreenState extends State<RoomScreen> {
   bool _nightHintVisible = false;
   bool _nightGlowDimmed = false;
   MoonState _moon = MoonState.estimate(DateTime.now());
-  LocalWeather? _autoWeather;
   late bool _weatherAuto;
   late final AppLifecycleListener _lifecycleListener;
   double _cameraZoom = 1.0;
@@ -94,9 +93,8 @@ class _RoomScreenState extends State<RoomScreen> {
   /// Weather actually shown through the window: the live reading when Auto is
   /// on (falling back to the manual value until the first fetch lands),
   /// otherwise the manually chosen weather.
-  SkyWeather get _effectiveWeather => widget.settingsController.weatherAuto
-      ? (_autoWeather?.weather ?? widget.settingsController.skyWeather)
-      : widget.settingsController.skyWeather;
+  SkyWeather get _effectiveWeather =>
+      widget.settingsController.effectiveSkyWeather;
 
   @override
   void initState() {
@@ -139,8 +137,11 @@ class _RoomScreenState extends State<RoomScreen> {
 
   Future<void> _refreshWeather() async {
     if (!widget.settingsController.weatherAuto || !widget.isActive) return;
+    final settings = widget.settingsController;
     final weather = await WeatherService.instance.currentWeather();
-    if (mounted) setState(() => _autoWeather = weather);
+    if (mounted && identical(settings, widget.settingsController)) {
+      settings.updateAutomaticWeather(weather);
+    }
   }
 
   Future<void> _refreshMoon() async {
@@ -357,9 +358,8 @@ class _RoomScreenState extends State<RoomScreen> {
                       onTapWindow: _openOutsideView,
                       onDoubleTapRoom: _handleDoubleTap,
                       skyWeather: _effectiveWeather,
-                      skyCloudCover: widget.settingsController.weatherAuto
-                          ? _autoWeather?.cloudCover
-                          : null,
+                      skyCloudCover:
+                          widget.settingsController.effectiveSkyCloudCover,
                       skyTimeOfDay: widget.settingsController.skyTimeOfDay,
                       outdoorEnvironment:
                           widget.settingsController.outdoorEnvironment,

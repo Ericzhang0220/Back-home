@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../rooms/room_state.dart';
+import '../services/weather_service.dart';
 
 enum ReadingComfort {
   small(label: 'Small', textScale: 0.85),
@@ -55,6 +56,7 @@ class AppSettingsController extends ChangeNotifier {
   double _cameraRotateSensitivity = _defaultCameraRotateSensitivity;
   bool _weatherAuto = true;
   SkyWeather _skyWeather = SkyWeather.clear;
+  LocalWeather? _automaticWeather;
   double _skyTimeOfDay = 0.5;
   OutdoorEnvironment _outdoorEnvironment = OutdoorEnvironment.island;
   bool _outdoorEnvironmentDirty = false;
@@ -74,8 +76,20 @@ class AppSettingsController extends ChangeNotifier {
   double get cameraRotateSensitivity => _cameraRotateSensitivity;
   bool get weatherAuto => _weatherAuto;
   SkyWeather get skyWeather => _skyWeather;
+  SkyWeather get effectiveSkyWeather =>
+      _weatherAuto ? (_automaticWeather?.weather ?? _skyWeather) : _skyWeather;
+  double? get effectiveSkyCloudCover =>
+      _weatherAuto ? _automaticWeather?.cloudCover : null;
   double? get skyTimeOfDay => _weatherAuto ? null : _skyTimeOfDay;
   OutdoorEnvironment get outdoorEnvironment => _outdoorEnvironment;
+
+  /// Runtime conditions shared by the room and its editor. Live readings do
+  /// not replace the person's saved manual weather or clock preference.
+  void updateAutomaticWeather(LocalWeather? weather) {
+    if (identical(_automaticWeather, weather)) return;
+    _automaticWeather = weather;
+    notifyListeners();
+  }
 
   Future<void> load() async {
     try {

@@ -194,7 +194,6 @@ void _addBook(
 
 three.Group _jarCandle() {
   final b = _PropBuilder();
-  final glow = _PropBuilder(unlit: true);
   final glass = _PropBuilder(glass: true);
   // Cork coaster.
   b.cylinder(0.1, 0.1, 0.012, const Color(0xFFB08F68), y: 0.006, segments: 24);
@@ -207,22 +206,42 @@ three.Group _jarCandle() {
     y: 0.012 + 0.0425,
     segments: 20,
   );
-  // Melt pool and wick.
+  // Shallow melted wax around a thin, slightly curled cotton wick.
+  b.lathe(
+    [(0, .094), (.012, .094), (.025, .095), (.036, .097)],
+    const Color(0xFFE5CEAA),
+    segments: 32,
+  );
+  // Overlapping short sections form a smooth bend rather than a thick peg.
   b.cylinder(
-    0.03,
-    0.03,
-    0.002,
-    const Color(0xFFE8D2AE),
-    y: 0.098,
-    segments: 16,
+    .0012,
+    .0015,
+    .009,
+    const Color(0xFF40342A),
+    x: -.001,
+    y: .0985,
+    rz: -.12,
+    segments: 8,
   );
   b.cylinder(
-    0.003,
-    0.003,
-    0.025,
-    const Color(0xFF2A2320),
-    y: 0.11,
-    segments: 5,
+    .0013,
+    .0012,
+    .008,
+    const Color(0xFF211B18),
+    x: .0002,
+    y: .106,
+    rz: -.22,
+    segments: 8,
+  );
+  b.cylinder(
+    .0016,
+    .0013,
+    .005,
+    const Color(0xFF181514),
+    x: .0017,
+    y: .1115,
+    rz: -.38,
+    segments: 8,
   );
   // Glass jar with a rolled lip.
   glass.lathe(
@@ -247,14 +266,71 @@ three.Group _jarCandle() {
     segments: 28,
     openEnded: true,
   );
-  // Flame: a bright core inside a warm outer teardrop.
-  glow.sphere(0.012, const Color(0xFFFFB347), y: 0.015, sy: 2.1);
-  glow.sphere(0.006, const Color(0xFFFFF3C4), y: 0.01, sy: 1.8);
-  final flame = _group([glow])
+  // A narrow pointed flame with a luminous centre and a translucent amber
+  // envelope. The envelope lets the pale core show through from every angle.
+  final flame = three.Group()
     ..name = 'candle-flame'
-    ..position.y = .12;
+    ..position.setValues(.0025, .113, 0);
+  flame.add(
+    _candleFlameLayer('flame-core', [
+      (0, -.002),
+      (.004, .001),
+      (.009, .01),
+      (.0105, .022),
+      (.008, .039),
+      (.004, .056),
+      (.001, .069),
+      (0, .074),
+    ], 0xFFFFF2C5),
+  );
+  flame.add(
+    _candleFlameLayer(
+      'flame-amber-envelope',
+      [
+        (0, -.003),
+        (.006, 0),
+        (.013, .01),
+        (.015, .023),
+        (.012, .041),
+        (.007, .061),
+        (.0025, .078),
+        (0, .086),
+      ],
+      0xFFB047,
+      opacity: .32,
+    ),
+  );
+  flame.add(
+    _candleFlameLayer(
+      'flame-blue-base',
+      [(0, -.003), (.003, -.001), (.004, .003), (.002, .007), (0, .009)],
+      0x647CD8,
+      opacity: .55,
+    ),
+  );
+  final ember = _PropBuilder(unlit: true)
+    ..sphere(.0017, const Color(0xFFFF702B), y: -.0005, sy: .7);
+  flame.add(_group([ember]));
   return _group([b, glass])..add(flame);
 }
+
+three.Mesh _candleFlameLayer(
+  String name,
+  List<(double, double)> profile,
+  int color, {
+  double opacity = 1,
+}) => three.Mesh(
+  three.LatheGeometry([
+    for (final (radius, height) in profile) three.Vector2(radius, height),
+  ], segments: 32),
+  three.MeshBasicMaterial.fromMap({
+    'color': color,
+    'transparent': opacity < 1,
+    'opacity': opacity,
+    'depthWrite': false,
+    'toneMapped': false,
+  }),
+)..name = name;
 
 three.Group _succulent() {
   final b = _PropBuilder();

@@ -7,6 +7,7 @@ import '../keyboard/keyboard_shop.dart';
 import '../rooms/furniture_preview.dart';
 import '../rooms/room_state.dart';
 import '../rooms/shop_popularity.dart';
+import '../settings/app_settings_controller.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/swipe_back_page_route.dart';
 import 'room_edit_screen.dart';
@@ -17,9 +18,11 @@ class ShopScreen extends StatefulWidget {
   const ShopScreen({
     super.key,
     required this.controller,
+    required this.settingsController,
     this.initialKeyboards = false,
   });
   final RoomEditorController controller;
+  final AppSettingsController settingsController;
   final bool initialKeyboards;
   @override
   State<ShopScreen> createState() => _ShopScreenState();
@@ -498,6 +501,7 @@ class _ShopScreenState extends State<ShopScreen> {
       maxDragStartX: 44,
       builder: (_) => RoomEditScreen(
         controller: widget.controller,
+        settingsController: widget.settingsController,
         initialDefinitionId: initialDefinitionId,
       ),
     ),

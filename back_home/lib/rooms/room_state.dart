@@ -530,6 +530,19 @@ class RoomEditorController extends ChangeNotifier {
 
   final _fixedFurnitureColliders = <String, List<RoomPlacementBox>>{};
 
+  Iterable<RoomPlacementBox> get cameraCollisionBoxes sync* {
+    // Scene fixtures include the desk once the renderer has measured them.
+    if (!_fixedFurnitureColliders.containsKey('roomFixtures')) {
+      yield* windowDeskPlacementBoxes;
+    }
+    for (final boxes in _fixedFurnitureColliders.values) {
+      yield* boxes;
+    }
+    for (final item in _placedItems) {
+      yield placementBox(item);
+    }
+  }
+
   void setFixedFurnitureColliders(String id, List<RoomPlacementBox> boxes) {
     _fixedFurnitureColliders[id] = List.unmodifiable(boxes);
     notifyListeners();

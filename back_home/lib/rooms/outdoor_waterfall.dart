@@ -253,6 +253,7 @@ class _WaterfallScene extends OutdoorScene {
     final solids = _LitMesh(wrap: 0.15);
     _buildRocks(solids, foliage);
     _buildJungle(foliage, solids);
+    _rockBounds.clear();
     _addMesh(solids);
     _addMesh(foliage);
     _buildMist();
@@ -587,6 +588,25 @@ class _WaterfallScene extends OutdoorScene {
   @override
   double get _hazeScale => 0.32;
 
+  // Include overhanging courses, which the terrain height alone misses.
+  final _rockBounds =
+      <
+        ({double x, double z, double rx, double rz, double bottom, double top})
+      >[];
+
+  bool _treeFits(double x, double y, double z, double scale) {
+    for (final rock in _rockBounds) {
+      if (rock.top <= y + 0.32 || rock.bottom > y + 5.2 * scale + 0.45) {
+        continue;
+      }
+      final dx = math.max(0.0, (rock.x - x).abs() - rock.rx);
+      final dz = math.max(0.0, (rock.z - z).abs() - rock.rz);
+      final clearance = (rock.top < y + scale ? 0.48 : 1.9) * scale;
+      if (dx * dx + dz * dz < clearance * clearance) return false;
+    }
+    return true;
+  }
+
   void _buildRocks(_LitMesh solids, _LitMesh foliage) {
     final random = math.Random(0x80C5);
     final rocks = _LitMesh(
@@ -596,7 +616,10 @@ class _WaterfallScene extends OutdoorScene {
       mossyRock: true,
     );
     final shape = math.Random(0xACED);
+    final treeSites = <({double x, double z, double top, double scale})>[];
+    final ledges = <({double x, double z, double top})>[];
     final plants = math.Random(0xEA40);
+    final flowers = math.Random(0xB100);
     double rand() => random.nextDouble();
 
     // Outcrops extend down into the bed, even on the near slopes. Tops
@@ -619,21 +642,31 @@ class _WaterfallScene extends OutdoorScene {
         _smoothstep(-4, 10, top) * 0.78 + rand() * 0.22,
       ).scale((wet ? 0.70 : 0.93) + rand() * 0.17);
       _outcrop(rocks, shape, x, z, top, rx, rz, tone);
+      if (!wet) ledges.add((x: x, z: z, top: top));
       if (tree > 0) {
-        _addBroadleaf(
-          foliage,
-          solids,
-          plants,
-          x,
-          top - 0.22,
-          z,
-          tree,
-          _jungle[plants.nextInt(_jungle.length)],
-          birchChance: 0,
-          tallChance: 0,
-        );
+        treeSites.add((x: x, z: z, top: top, scale: tree));
       }
       if (shrub > 0) {
+        // Scatter blooms over the shrubs on the visible ledges. Keep their
+        // random stream separate so the trees and rocks stay in place.
+        if (v < 29 && top > _water + 0.5 && top < 6 && tree == 0) {
+          final tone = top < _water + 1.6 ? null : _bankTint(u, v);
+          final sprays = tone == null ? 6 : 3;
+          for (var i = 0; i < sprays; i++) {
+            final angle = i * 2.4;
+            final spread = math.sqrt(i / sprays);
+            _addSpray(
+              foliage,
+              flowers,
+              x + math.cos(angle) * rx * spread * 0.48,
+              top - 0.24,
+              z + math.sin(angle) * rz * spread * 0.48,
+              shrub * (0.95 + flowers.nextDouble() * 0.35) + 0.24,
+              (tone == null ? 0.12 : 0.25) + flowers.nextDouble() * 0.10,
+              tone,
+            );
+          }
+        }
         _addShrub(
           foliage,
           plants,
@@ -784,6 +817,41 @@ class _WaterfallScene extends OutdoorScene {
     block(-5.98, 34.52, 14.12, 1.72, 1.92, shrub: 1.1);
     block(-4.12, 28.01, 1.18, 0.92, 0.82, shrub: 0.78);
     block(3.67, 27.96, 1.02, 0.71, 0.77);
+    // Neighbouring blocks may be generated after a planting site.
+    final planted = <({double x, double z, double top})>[];
+    for (final site in treeSites) {
+      // Try a nearby exposed cap before dropping a tree on a crowded ledge.
+      var best = 4.5;
+      ({double x, double z, double top})? selected;
+      for (final cap in ledges) {
+        final distance =
+            (site.x - cap.x).abs() +
+            (site.z - cap.z).abs() +
+            0.25 * (site.top - cap.top).abs();
+        if (distance >= best || cap.top < site.top - 0.5) continue;
+        if (planted.any((p) => (p.x - cap.x).abs() + (p.z - cap.z).abs() < 2)) {
+          continue;
+        }
+        if (!_treeFits(cap.x, cap.top, cap.z, site.scale)) continue;
+        selected = cap;
+        best = distance;
+        if (best == 0) break;
+      }
+      if (selected == null) continue;
+      planted.add(selected);
+      _addBroadleaf(
+        foliage,
+        solids,
+        plants,
+        selected.x,
+        selected.top - 0.22,
+        selected.z,
+        site.scale,
+        _jungle[plants.nextInt(_jungle.length)],
+        birchChance: 0,
+        tallChance: 0,
+      );
+    }
     _addMesh(rocks);
   }
 
@@ -884,6 +952,24 @@ class _WaterfallScene extends OutdoorScene {
       ];
     }).toList();
 
+    var halfX = 0.0, halfZ = 0.0;
+    var maxY = top;
+    for (final edge in rim) {
+      for (final (px, py, pz) in edge) {
+        halfX = math.max(halfX, (px - x).abs());
+        halfZ = math.max(halfZ, (pz - z).abs());
+        maxY = math.max(maxY, py);
+      }
+    }
+    _rockBounds.add((
+      x: x,
+      z: z,
+      rx: halfX,
+      rz: halfZ,
+      bottom: base,
+      top: maxY,
+    ));
+
     for (var i = 0; i < rim.length; i++) {
       final a = rim[i], b = rim[(i + 1) % rim.length];
       for (var k = 0; k < a.length - 1; k++) {
@@ -983,6 +1069,7 @@ class _WaterfallScene extends OutdoorScene {
         if (_valley(tu, tv) > 0.5 && tu > _lipU + 2.5 && cliff < 0.6) {
           final fromStream = _fromOutlet(tu, tv);
           if (fromStream > 2.6 && accept < 0.85) {
+            if (!_treeFits(_worldX(tu), h, _worldZ(tv), scale * 1.15)) continue;
             _addBroadleaf(
               foliage,
               solids,
@@ -1030,6 +1117,8 @@ class _WaterfallScene extends OutdoorScene {
         if (accept > (tv > 40 ? 0.3 : 0.8)) {
           continue;
         }
+        final treeScale = scale * (tv > 30 ? 1.25 : 1.0);
+        if (!_treeFits(_worldX(tu), h, _worldZ(tv), treeScale)) continue;
         final color =
             _jungle[(_fbm(tu * 0.09 + 5, tv * 0.09) * 1.8 * _jungle.length)
                     .floor() %
@@ -1041,7 +1130,7 @@ class _WaterfallScene extends OutdoorScene {
           _worldX(tu),
           h,
           _worldZ(tv),
-          scale * (tv > 30 ? 1.25 : 1.0),
+          treeScale,
           pick < 0.12 ? const _Rgb.hex(0x84A54D) : color,
           birchChance: 0.05,
           tallChance: 0.45,
@@ -1050,29 +1139,253 @@ class _WaterfallScene extends OutdoorScene {
     }
   }
 
-  // The near bank carries drifts of low leafy ground cover.
+  // One batch for both the wet margins and the higher, sheltered banks.
+  late final _blooms = _LitMesh(
+    wrap: 0.52,
+    indexed: true,
+    cutout: _flowerTexture(),
+  );
+
   @override
   void _addMeadowPlants() {
     final random = math.Random(0x51D3);
-    final foliage = _LitMesh(wrap: 0.45);
-    for (var i = 0; i < 460; i++) {
-      final u = (random.nextDouble() - 0.5) * 21;
-      final v = 2.3 + random.nextDouble() * 3.8;
-      final h = height(u, v);
-      if (h < -2.6 || h > -0.3 || _cliff(u, v) > 0) continue;
-      final patch = _fbm(u * 0.65, v * 0.95);
-      if (patch < 0.44) continue;
-      final size = (0.22 + random.nextDouble() * 0.55) * patch * 1.3;
-      _addShrub(
-        foliage,
-        random,
-        _worldX(u),
-        h - size * 0.24,
-        _worldZ(v),
+    final mesh = _LitMesh(wrap: 0.45);
+    double rand() => random.nextDouble();
+    for (var i = 0; i < 112; i++) {
+      final u = (rand() - 0.5) * 16;
+      final v = 1.6 + rand() * 3.8;
+      if (_fbm(u * 0.65, v * 0.95) < 0.38) continue;
+      final high = height(u, v) > -1.1 && rand() < 0.55;
+      final tint = _bankTint(u, v);
+      final count = high ? 2 : 5;
+      for (var j = 0; j < count; j++) {
+        final pu = u + rand() - 0.5;
+        final pv = v + rand() * 0.7 - 0.35;
+        final y = height(pu, pv);
+        if (y < -2.6 || y > -0.3 || _cliff(pu, pv) > 0) continue;
+        final x = _worldX(pu), z = _worldZ(pv);
+        final h = high
+            ? 0.55 + rand() * 0.28 + 0.2 * _smoothstep(1, 5, pu.abs())
+            : 0.32 + rand() * 0.26;
+        if (high || j.isEven) {
+          _addShrub(
+            mesh,
+            random,
+            x,
+            y - 0.07,
+            z,
+            h * (high ? 0.92 : 0.62),
+            _jungle[random.nextInt(_jungle.length)],
+          );
+        }
+        _addSpray(
+          mesh,
+          random,
+          x,
+          y - 0.06,
+          z,
+          h,
+          high ? 0.15 + rand() * 0.1 : 0.07 + rand() * 0.05,
+          high ? tint : null,
+        );
+      }
+    }
+    _addMesh(mesh);
+    _addMesh(_blooms);
+    _heads.clear();
+  }
+
+  // Neighbouring heads share a hue, with occasional pale breaks.
+  _Rgb _bankTint(double u, double v) {
+    final n = _fbm(u * 0.43 + 12, v * 0.52);
+    if (n < 0.32) return const _Rgb.hex(0xFFF8EB);
+    if (n > 0.62) return const _Rgb.hex(0xF3BECF);
+    return _Rgb.lerp(
+      const _Rgb.hex(0x99BCFF),
+      const _Rgb.hex(0xC8AFE9),
+      (n - 0.32) / 0.30,
+    );
+  }
+
+  final _heads = <({double x, double y, double z, double radius})>[];
+
+  void _addSpray(
+    _LitMesh mesh,
+    math.Random random,
+    double x,
+    double y,
+    double z,
+    double h,
+    double radius,
+    _Rgb? hydrangea,
+  ) {
+    double rand() => random.nextDouble();
+    final phase = rand() * math.pi * 2;
+    final cx = x + math.cos(phase) * h * 0.18;
+    final cy = y + h;
+    final cz = z + math.sin(phase) * h * 0.18;
+    if (hydrangea != null) {
+      for (final head in _heads) {
+        final dx = cx - head.x, dy = cy - head.y, dz = cz - head.z;
+        final gap = (radius + head.radius) * 0.98;
+        if (dx * dx + dy * dy + dz * dz < gap * gap) return;
+      }
+      _heads.add((x: cx, y: cy, z: cz, radius: radius));
+      // The shaded buds underneath prevent holes between the outer florets.
+      final core = _unitIcosahedron(1);
+      final shade = hydrangea.scale(0.57);
+      for (var k = 0; k < core.length; k += 3) {
+        final nx = core[k], ny = core[k + 1], nz = core[k + 2];
+        mesh.vertex(
+          cx + radius * 0.92 * nx,
+          cy + radius * (0.26 + ny * 0.55),
+          cz + radius * 0.92 * nz,
+          nx,
+          ny,
+          nz,
+          shade,
+          ao: 0.82,
+        );
+      }
+    }
+    const stem = _Rgb.hex(0x4C793F);
+    _addBeam(mesh, (x, y, z), (cx, cy, cz), radius * 0.11, stem);
+
+    // A dome of four-lobed florets, or a loose spray of five-petalled
+    // water forget-me-nots. Smaller distant heads use fewer, larger florets.
+    final near = _distanceToWindow(cx, cy, cz) < 10;
+    final count = hydrangea == null ? 4 : (near ? 23 : 12);
+    for (var i = 0; i < count; i++) {
+      final a = phase + i * 2.39996 + rand() * 0.18;
+      final up = 1 - (i + 0.5) / count;
+      final spread = math.sqrt(1 - up * up);
+      final dx = math.cos(a) * spread, dz = math.sin(a) * spread;
+      final fx = cx + radius * dx, fz = cz + radius * dz;
+      final fy = cy + radius * (0.84 * up + rand() * 0.12);
+      final size =
+          radius *
+          (0.85 + rand() * 0.28) *
+          (hydrangea == null
+              ? 0.58
+              : near
+              ? 0.41
+              : 0.56);
+      if (hydrangea == null) {
+        _addBeam(mesh, (cx, cy, cz), (fx, fy, fz), 0.006, stem);
+      }
+      final tint = hydrangea ?? const _Rgb.hex(0xFFFFFF);
+      _floret(
+        fx,
+        fy,
+        fz,
         size,
-        _jungle[random.nextInt(_jungle.length)],
+        a + rand(),
+        dx,
+        up,
+        dz,
+        tint.scale(0.76 + up * 0.17 + rand() * 0.12),
+        hydrangea == null,
       );
     }
-    _addMesh(foliage);
+  }
+
+  // Each floret sits in its own shallow cup, facing away from the stem.
+  void _floret(
+    double x,
+    double y,
+    double z,
+    double r,
+    double phase,
+    double dx,
+    double up,
+    double dz,
+    _Rgb tint,
+    bool small,
+  ) {
+    final tilt = math.acos(up) * (small ? 0.45 : 0.87);
+    final c = math.cos(tilt), s = math.sin(tilt);
+    final yaw = math.atan2(dx, dz);
+    final a = math.sin(yaw), b = math.cos(yaw);
+    final base = _blooms.count;
+    final u = small ? 0.75 : 0.25;
+    void vertex(double p, double q, double lift, double shade) {
+      final side = p * math.cos(phase) - q * math.sin(phase);
+      final depth = p * math.sin(phase) + q * math.cos(phase);
+      final along = depth * c + lift * s;
+      _blooms.vertex(
+        x + r * (side * b + along * a),
+        y + r * (lift * c - depth * s),
+        z + r * (along * b - side * a),
+        a * s,
+        c,
+        b * s,
+        tint,
+        ao: shade,
+      );
+      _blooms._uvs.addAll([u + p * 0.25, 0.5 + q * 0.5]);
+    }
+
+    vertex(0, 0, 0, 0.86);
+    for (var i = 0; i < 8; i++) {
+      final angle = math.pi * i / 4;
+      final reach = i.isEven ? 1.0 : math.sqrt2;
+      vertex(
+        math.cos(angle) * reach,
+        math.sin(angle) * reach,
+        0.23 + 0.08 * math.sin(phase + 3 * angle),
+        1,
+      );
+      _blooms.indices!.addAll([base, base + 1 + (i + 1) % 8, base + 1 + i]);
+    }
+  }
+
+  // Two alpha masks with rounded lobes, petal veins and contrasting eyes.
+  // Cache only Dart pixels; each renderer owns its native texture buffer.
+  static final Uint8List _flowerPixels = _paintFlowers();
+
+  static three.DataTexture _flowerTexture() =>
+      three.DataTexture(
+          three.Uint8Array.fromList(_flowerPixels),
+          256,
+          128,
+          three.RGBAFormat,
+          three.UnsignedByteType,
+        )
+        ..magFilter = three.LinearFilter
+        ..minFilter = three.LinearMipmapLinearFilter
+        ..generateMipmaps = true
+        ..needsUpdate = true;
+
+  static Uint8List _paintFlowers() {
+    final pixels = Uint8List(256 * 128 * 4);
+    for (var i = 0; i < 256 * 128; i++) {
+      final small = i % 256 >= 128;
+      final x = (i % 128 - 63.5) / 64, y = (i ~/ 256 - 63.5) / 64;
+      final r = math.sqrt(x * x + y * y);
+      final angle = math.atan2(y, x);
+      final sector = 2 * math.pi / (small ? 5 : 4);
+      final d = (angle + sector / 2) % sector - sector / 2;
+      final t = r * math.cos(d), w = r * math.sin(d);
+      final width = (small ? 0.316 : 0.377) * (0.73 + 0.46 * t);
+      final edge = (t - 0.49) * (t - 0.49) / 0.187 + w * w / (width * width);
+      final vein = math.cos(d * 29 + r * 2);
+      final shade =
+          0.76 + 0.21 * t + 0.018 * vein + 0.045 * math.sin(3 * angle);
+      final color = r < (small ? 0.19 : 0.105)
+          ? (small ? const _Rgb.hex(0xFFCC58) : const _Rgb.hex(0xFFFDF6))
+          : (small
+                    ? _Rgb.lerp(
+                        const _Rgb.hex(0xF4FAFF),
+                        const _Rgb.hex(0x80C7FF),
+                        _smoothstep(0.19, 0.48, r),
+                      )
+                    : const _Rgb.hex(0xFFFFFF))
+                .scale(shade);
+      pixels[4 * i] = (color.r * 255).round().clamp(0, 255);
+      pixels[4 * i + 1] = (color.g * 255).round().clamp(0, 255);
+      pixels[4 * i + 2] = (color.b * 255).round().clamp(0, 255);
+      pixels[4 * i + 3] = edge <= 1 || r < 0.19 ? 255 : 0;
+    }
+    return pixels;
   }
 }

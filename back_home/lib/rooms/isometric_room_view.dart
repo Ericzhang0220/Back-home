@@ -9,6 +9,9 @@ import 'candle_motion.dart';
 import 'outdoor_landscape.dart';
 import 'ios_room_gesture_policy.dart';
 import 'room_camera_focus.dart';
+import 'room_camera_collision.dart';
+import 'room_light_control.dart';
+import 'room_render_budget.dart';
 import 'room_placement.dart';
 import 'room_state.dart';
 import 'sky_dome.dart';
@@ -220,6 +223,8 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
   three.Mesh? _cameraColliderMesh;
   three.Line? _debugCenterRay;
   final three.Raycaster _raycaster = three.Raycaster();
+  RoomCameraCollisionWorld? _cameraCollisionWorld;
+  final List<RoomPlacementBox> _roomShellCollisionBoxes = [];
   final three.Vector2 _pointer = three.Vector2.zero();
   final three.Plane _dragPlane = three.Plane();
   final three.Vector3 _dragIntersection = three.Vector3.zero();
@@ -245,7 +250,21 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
   three.Mesh? _ceilingBulb;
   final _electricLamps = <String, three.PointLight>{};
   final _lightRockers = <String, three.Mesh>{};
-  bool _lightPromptOpen = false;
+  OverlayEntry? _lightControlEntry;
+  final _renderBudget = RoomRenderBudget();
+  late final AppLifecycleListener _renderLifecycle;
+  bool _appResumed = true;
+  bool _routeVisible = true;
+
+  bool get _renderActive => widget.isActive && _appResumed && _routeVisible;
+  bool get _cameraMoving =>
+      !_cameraPosed ||
+      _activePointers.isNotEmpty ||
+      _camera.position.distanceToSquared(_cameraTargetPos) > 1e-8 ||
+      (_currentCameraYaw - _cameraYaw).abs() > 0.0001 ||
+      (_currentCameraPitch - _cameraPitch).abs() > 0.0001 ||
+      (_currentZoom - _zoom).abs() > 0.0001 ||
+      (_cameraCurrentBaseFov - _cameraTargetBaseFov).abs() > 0.0001;
 
   final List<three.Group> _skyCloudGroups = [];
   final List<three.Mesh> _skyRainDrops = [];
@@ -352,7 +371,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
   static const double _cameraPanWallPaddingX = 0.4;
   static const double _cameraPanWallPaddingZ = 0.5;
   // How close the camera can get to furniture before it's blocked (world units).
-  static const double _cameraColliderRadius = 0.1;
+  static const double _cameraColliderRadius = 0.22;
   // Furniture collider heights. These drive both camera collision and the
   // translucent debug overlays, so visualized clearance matches behavior.
   static const double _sofaColliderHeightLimit = 1.25;
@@ -377,6 +396,16 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
   @override
   void initState() {
     super.initState();
+    _appResumed =
+        WidgetsBinding.instance.lifecycleState == null ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    _renderLifecycle = AppLifecycleListener(
+      onStateChange: (state) {
+        _appResumed = state == AppLifecycleState.resumed;
+        _syncSceneVisibility();
+        _syncSkyClock();
+      },
+    );
     if (widget.canMoveFurniture) _applyViewPose(widget.controller.viewPose);
     IosRoomGesturePolicy.setActive(this, widget.isActive);
     widget.controller.addListener(_handleControllerChanged);
@@ -388,6 +417,14 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
         _scheduleSceneBootstrap();
       });
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _routeVisible = TickerMode.valuesOf(context).enabled;
+    _syncSceneVisibility();
+    _syncSkyClock();
   }
 
   @override
@@ -530,9 +567,11 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
   @override
   void dispose() {
     IosRoomGesturePolicy.setActive(this, false);
+    _renderLifecycle.dispose();
     _sceneStartTimer?.cancel();
     _skyClockTimer?.cancel();
     _pendingRoomTapTimer?.cancel();
+    _dismissLightControl();
     widget.controller.removeListener(_handleControllerChanged);
     if (_threeConfigured && _threeJs != null) {
       _detachPointerEvents();
@@ -618,7 +657,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
     _camera = three.PerspectiveCamera(
       42,
       initialWidth / initialHeight,
-      0.1,
+      0.08,
       80,
     );
     threeJs.camera = _camera;
@@ -638,8 +677,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
     _debugCenterRay = _createDebugCenterRay()
       ..visible = widget.showFurnitureColliders;
     threeJs.scene.add(_debugCenterRay!);
-    threeJs.addAnimationEvent(_animateCamera);
-    threeJs.addAnimationEvent(_updateOutdoorReflection);
+    // The custom render callback advances animation only for displayed frames.
     await _buildRoomShell();
     if (!mounted) {
       return;
@@ -650,6 +688,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
 
   void _handleSetupComplete() {
     _sceneReady = true;
+    _syncSceneVisibility();
     _syncSceneWithController();
     if (mounted) {
       setState(() {});
@@ -657,6 +696,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
   }
 
   void _handleControllerChanged() {
+    _refreshCameraCollisions();
     _syncRoomLighting();
     if (_sceneReady) {
       _syncSceneWithController();
@@ -664,6 +704,33 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
     if (mounted) {
       setState(() {});
     }
+  }
+
+  RoomCameraCollisionWorld get _cameraCollisions =>
+      _cameraCollisionWorld ??= _buildCameraCollisions();
+
+  RoomCameraCollisionWorld _buildCameraCollisions() {
+    final window = _windowBounds;
+    return RoomCameraCollisionWorld(
+      roomWidth: RoomEditorController.roomWidth * RoomEditorController.cellSize,
+      roomDepth: RoomEditorController.roomDepth * RoomEditorController.cellSize,
+      radius: _cameraColliderRadius,
+      window: window,
+      boxes: [
+        ..._roomShellCollisionBoxes,
+        ...widget.controller.cameraCollisionBoxes,
+      ],
+    );
+  }
+
+  void _refreshCameraCollisions() {
+    _cameraCollisionWorld = _buildCameraCollisions();
+    if (!_threeConfigured || !_cameraPosed) return;
+    // A saved pose or newly placed furniture may already cover the eye.
+    _camera.position.setFrom(
+      _cameraCollisions.recoverPosition(_camera.position),
+    );
+    _configureCamera(_currentViewportSize());
   }
 
   void _handleResize(Size size) {
@@ -680,7 +747,9 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
 
     _viewportAspect = safeWidth / safeHeight;
     _camera.aspect = _viewportAspect;
-    _camera.near = 0.1;
+    // Keep the entire near plane inside the collision radius at ultra-wide
+    // zoom, including landscape corners when looking sideways at the glass.
+    _camera.near = 0.08;
     _camera.far = widget.outdoorEnvironment == OutdoorEnvironment.city
         ? 240
         : 100;
@@ -751,7 +820,11 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
         _currentCameraPitch = _cameraPitch;
       }
     }
-    final basePos = three.Vector3(0, _eyeHeight, 0)..add(_cameraPanOffset);
+    final requestedPos = three.Vector3(0, _eyeHeight, 0)..add(_cameraPanOffset);
+    final basePos = _cameraPosed
+        ? _cameraCollisions.move(_camera.position, requestedPos, slide: false)
+        : _cameraCollisions.recoverPosition(requestedPos);
+    _cameraPanOffset.setValues(basePos.x, basePos.y - _eyeHeight, basePos.z);
     final lookAt = three.Vector3(
       basePos.x + math.sin(_currentCameraYaw),
       basePos.y + _currentCameraPitch,
@@ -831,7 +904,15 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
         ? _bedFocusCameraLerpSpeed
         : _cameraLerpSpeed;
     final t = (1 - math.exp(-dt * cameraLerpSpeed)).clamp(0.0, 1.0).toDouble();
-    _camera.position.lerp(_cameraTargetPos, t);
+    final requestedPos = _camera.position.clone()..lerp(_cameraTargetPos, t);
+    final safePos = _cameraCollisions.move(_camera.position, requestedPos);
+    if (safePos.distanceToSquared(requestedPos) > 1e-8) {
+      // Do not keep easing toward an unreachable point on the other side.
+      _cameraTargetPos.setFrom(safePos);
+      _cameraPanOffset.setValues(safePos.x, safePos.y - _eyeHeight, safePos.z);
+    }
+    _camera.position.setFrom(safePos);
+    _lightControlEntry?.markNeedsBuild();
     _updateCameraColliderMesh();
     _cameraCurrentLook.setValues(
       _camera.position.x + math.sin(_currentCameraYaw),
@@ -940,7 +1021,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
 
   void _scheduleSceneBootstrap() {
     if (!IsometricRoomView.rendererEnabled ||
-        !widget.isActive ||
+        !_renderActive ||
         _sceneRequested ||
         _sceneStartTimer != null) {
       return;
@@ -948,7 +1029,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
 
     _sceneStartTimer = Timer(_sceneWarmupDelay, () {
       _sceneStartTimer = null;
-      if (!mounted || _sceneRequested) {
+      if (!mounted || !_renderActive || _sceneRequested) {
         return;
       }
 
@@ -956,6 +1037,10 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
         settings: three.Settings(
           antialias: true,
           alpha: true,
+          screenResolution: math.min(
+            MediaQuery.devicePixelRatioOf(context),
+            1.5,
+          ),
           shadowMapType: three.PCFSoftShadowMap,
           // Fallback during setup; the closed sky dome covers the background
           // once the room scene is ready.
@@ -967,7 +1052,19 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
         windowResizeUpdate: _handleResize,
         loadingWidget: const SizedBox.shrink(),
       );
-      threeJs.visible = widget.isActive;
+      threeJs.pause = true;
+      threeJs.customRenderer = (scene, camera, texture, [double? dt]) async {
+        if (!_renderActive) return;
+        final elapsed = _renderBudget.advance(
+          dt ?? 0,
+          interacting: _cameraMoving,
+        );
+        if (elapsed == null) return;
+        _animateCamera(elapsed);
+        await threeJs.render(scene, camera, texture, elapsed);
+        if (mounted && _renderActive) _updateOutdoorReflection(elapsed);
+      };
+      threeJs.visible = _renderActive;
       _threeJs = threeJs;
 
       setState(() {
@@ -995,6 +1092,8 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
     _roomHemisphere = hemi;
     scene.add(hemi);
 
+    _threeJs!.renderer!.shadowMap.autoUpdate = false;
+    _threeJs!.renderer!.shadowMap.needsUpdate = true;
     final keyLight = three.DirectionalLight(0xffead0, 1.18);
     keyLight.position.setValues(-3.4, 7.2, 5.8);
     keyLight.castShadow = true;
@@ -1023,6 +1122,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
     _electricLamps['ceiling'] = warmLamp;
     scene.add(warmLamp);
 
+    final architectureStart = scene.children.length;
     final platform = _box(
       width: roomWidth + 1.4,
       height: 0.36,
@@ -1119,6 +1219,12 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
       receiveShadow: false,
     )..position.setValues(0, 4.9, 0);
     scene.add(ceiling);
+    _roomShellCollisionBoxes
+      ..clear()
+      ..addAll([
+        for (final object in scene.children.skip(architectureStart))
+          ...roomPlacementBoxesForObject(object),
+      ]);
 
     final fixedFurnitureStart = scene.children.length;
     _addSlopedCeilingDetails(scene, roomDepth);
@@ -1244,7 +1350,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
     );
     widget.controller.setFixedFurnitureColliders('roomFixtures', [
       for (final object in scene.children.skip(fixedFurnitureStart))
-        ...roomPlacementBoxesForObject(object),
+        if (object != rearWindowGlass) ...roomPlacementBoxesForObject(object),
     ]);
     _rebuildSky();
     _syncSkyClock();
@@ -1352,6 +1458,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
       return;
     }
     scene.add(sectional);
+    _threeJs?.renderer?.shadowMap.needsUpdate = true;
   }
 
   void _buildSofaMeshColliders(three.Object3D sectional, three.Scene scene) {
@@ -1597,7 +1704,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
   // callback moves the sun and moon smoothly from the live device clock.
   void _syncSkyClock() {
     final live = widget.skyTimeOfDay == null;
-    if (live && widget.isActive && _threeConfigured) {
+    if (live && _renderActive && _threeConfigured) {
       _skyClockTimer ??= Timer.periodic(const Duration(seconds: 30), (_) {
         if (mounted && _threeJs != null && widget.skyTimeOfDay == null) {
           _rebuildSky();
@@ -2105,8 +2212,15 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
     return group;
   }
 
+  void _dismissLightControl() {
+    _lightControlEntry?.remove();
+    _lightControlEntry?.dispose();
+    _lightControlEntry = null;
+  }
+
   Future<void> _requestLightToggle(String id, three.Vector3? anchor) async {
-    if (_lightPromptOpen || !mounted) return;
+    if (!mounted) return;
+    _dismissLightControl();
     final on = id == 'all'
         ? widget.controller.anyElectricLightOn
         : widget.controller.isLightOn(id);
@@ -2121,61 +2235,78 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
         ? 'the ceiling light'
         : 'this lamp';
     final view = context.findRenderObject() as RenderBox?;
-    final overlay =
-        Navigator.of(context).overlay?.context.findRenderObject() as RenderBox?;
+    final overlayState = Overlay.of(context);
+    final overlay = overlayState.context.findRenderObject() as RenderBox?;
     if (view == null || overlay == null) return;
-    final point = anchor?.clone();
-    point?.project(_camera);
-    final local = point == null
-        ? Offset(view.size.width / 2, view.size.height / 2)
-        : Offset(
-            (point.x + 1) * view.size.width / 2,
-            (1 - point.y) * view.size.height / 2,
-          );
-    final position = overlay.globalToLocal(view.localToGlobal(local));
-    _lightPromptOpen = true;
-    try {
-      final confirmed = await showMenu<bool>(
-        context: context,
-        position: RelativeRect.fromRect(
-          Rect.fromLTWH(position.dx + 12, position.dy - 22, 0, 0),
-          Offset.zero & overlay.size,
-        ),
-        constraints: const BoxConstraints.tightFor(width: 44),
-        menuPadding: EdgeInsets.zero,
-        color: const Color(0xFFF8EFE4),
-        surfaceTintColor: Colors.transparent,
-        elevation: 2,
-        shape: const CircleBorder(),
-        semanticLabel: '$action $name',
-        items: [
-          PopupMenuItem<bool>(
-            value: true,
-            height: 44,
-            padding: EdgeInsets.zero,
-            child: Tooltip(
-              message: '$action $name',
-              child: const Center(
-                child: Icon(
-                  Icons.power_settings_new_rounded,
-                  size: 22,
-                  color: Color(0xFFAF6948),
+    final object = id == 'ceiling'
+        ? _ceilingBulb
+        : id == 'candle'
+        ? _candleFlame?.parent
+        : _sceneFurniture[id]?.visualRoot;
+    object?.updateWorldMatrix(true, true);
+    final bounds = object == null
+        ? null
+        : three.BoundingBox().setFromObject(object);
+    final worldPoints = bounds == null || bounds.isEmpty()
+        ? [anchor?.clone() ?? _camera.position.clone()]
+        : [
+            for (final x in [bounds.min.x, bounds.max.x])
+              for (final y in [bounds.min.y, bounds.max.y])
+                for (final z in [bounds.min.z, bounds.max.z])
+                  three.Vector3(x, y, z),
+          ];
+    _lightControlEntry = OverlayEntry(
+      builder: (context) {
+        final points = [
+          for (final world in worldPoints) world.clone()..project(_camera),
+        ];
+        if (points.every((p) => p.z < -1 || p.z > 1)) {
+          return const SizedBox.shrink();
+        }
+        final screen = points
+            .map(
+              (p) => overlay.globalToLocal(
+                view.localToGlobal(
+                  Offset(
+                    (p.x + 1) * view.size.width / 2,
+                    (1 - p.y) * view.size.height / 2,
+                  ),
                 ),
               ),
-            ),
+            )
+            .toList();
+        final rect = Rect.fromLTRB(
+          screen.map((p) => p.dx).reduce(math.min),
+          screen.map((p) => p.dy).reduce(math.min),
+          screen.map((p) => p.dx).reduce(math.max),
+          screen.map((p) => p.dy).reduce(math.max),
+        );
+        final position = roomLightControlPosition(
+          rect,
+          overlay.size,
+          MediaQuery.paddingOf(context),
+        );
+        return Positioned(
+          left: position.dx,
+          top: position.dy,
+          child: RoomLightControl(
+            isOn: on,
+            action: action,
+            semanticLabel: '$action $name',
+            onDismiss: _dismissLightControl,
+            onPressed: () {
+              _dismissLightControl();
+              if (id == 'all') {
+                widget.controller.toggleAllElectricLights();
+              } else {
+                widget.controller.toggleLight(id);
+              }
+            },
           ),
-        ],
-      );
-      if (confirmed == true && mounted) {
-        if (id == 'all') {
-          widget.controller.toggleAllElectricLights();
-        } else {
-          widget.controller.toggleLight(id);
-        }
-      }
-    } finally {
-      _lightPromptOpen = false;
-    }
+        );
+      },
+    );
+    overlayState.insert(_lightControlEntry!);
   }
 
   void _syncRoomLighting() {
@@ -2370,6 +2501,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
   }
 
   void _onPointerDown(dynamic event) {
+    _dismissLightControl();
     if (!widget.gesturesEnabled) return;
     final pointerId = (event.pointerId as num).toInt();
     _activePointers.add(pointerId);
@@ -2738,55 +2870,11 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
     _focusShortcuts.didNavigateManually();
     final panZ =
         (-delta.dx * rightZ + delta.dy * forwardZ) * _cameraPanUnitsPerPixel;
-    final maxPanX =
-        RoomEditorController.roomWidth * RoomEditorController.cellSize / 2 -
-        _cameraPanWallPaddingX;
-    final maxPanZ =
-        RoomEditorController.roomDepth * RoomEditorController.cellSize / 2 -
-        (widget.outsideView ? 0.08 : _cameraPanWallPaddingZ);
-
-    final targetX = (_cameraPanOffset.x + panX)
-        .clamp(-maxPanX, maxPanX)
-        .toDouble();
-    final targetZ = (_cameraPanOffset.z + panZ)
-        .clamp(-maxPanZ, maxPanZ)
-        .toDouble();
-
-    // Move each axis independently, accepting it only if the eye wouldn't end
-    // up inside a piece of furniture. This lets the camera slide along an edge
-    // instead of passing through — you go around furniture, never into it.
-    final cameraY = _eyeHeight + _cameraPanOffset.y;
-    if (!_isEyeBlocked(targetX, cameraY, _cameraPanOffset.z)) {
-      _cameraPanOffset.x = targetX;
-    }
-    if (!_isEyeBlocked(_cameraPanOffset.x, cameraY, targetZ)) {
-      _cameraPanOffset.z = targetZ;
-    }
+    final from = three.Vector3(0, _eyeHeight, 0)..add(_cameraPanOffset);
+    final to = from.clone()..add(three.Vector3(panX, 0, panZ));
+    final safe = _cameraCollisions.move(from, to);
+    _cameraPanOffset.setValues(safe.x, safe.y - _eyeHeight, safe.z);
     _refreshCamera();
-  }
-
-  /// Whether the camera sphere at world (x, y, z) overlaps furniture.
-  bool _isEyeBlocked(double x, double y, double z) {
-    for (final item in widget.controller.placedItems) {
-      if (widget.controller
-          .placementBox(item)
-          .blocksEye(x, y, z, _cameraColliderRadius)) {
-        return true;
-      }
-    }
-
-    for (final sofa in _sofaColliders) {
-      final overlapsVertically =
-          y + _cameraColliderRadius > sofa.minY &&
-          y - _cameraColliderRadius < sofa.maxY;
-      if (overlapsVertically &&
-          (x - sofa.centerX).abs() < sofa.halfWidth + _cameraColliderRadius &&
-          (z - sofa.centerZ).abs() < sofa.halfDepth + _cameraColliderRadius) {
-        return true;
-      }
-    }
-
-    return false;
   }
 
   void _updateCameraHeightPan() {
@@ -2812,19 +2900,12 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
         (currentOffsetY + delta.dy * _cameraHeightPanUnitsPerPixel)
             .clamp(_minCameraHeightOffset, _maxCameraHeightOffset)
             .toDouble();
-    final currentY = _eyeHeight + currentOffsetY;
-    final targetY = _eyeHeight + targetOffsetY;
-    final targetBlocked = _isEyeBlocked(
-      _cameraPanOffset.x,
-      targetY,
-      _cameraPanOffset.z,
-    );
-    final escapingUpward =
-        targetY > currentY &&
-        _isEyeBlocked(_cameraPanOffset.x, currentY, _cameraPanOffset.z);
-    if (!targetBlocked || escapingUpward) {
+    final from = three.Vector3(0, _eyeHeight, 0)..add(_cameraPanOffset);
+    final to = from.clone()..y = _eyeHeight + targetOffsetY;
+    final safe = _cameraCollisions.move(from, to);
+    if (safe.distanceToSquared(from) > 1e-12) {
       _focusShortcuts.didNavigateManually();
-      _cameraPanOffset.y = targetOffsetY;
+      _cameraPanOffset.setValues(safe.x, safe.y - _eyeHeight, safe.z);
       _refreshCamera();
     }
   }
@@ -2856,6 +2937,7 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
       return;
     }
 
+    _threeJs?.renderer?.shadowMap.needsUpdate = true;
     final currentIds = widget.controller.placedItems
         .map((item) => item.instanceId)
         .toSet();
@@ -3111,15 +3193,8 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
         );
       _electricLamps[item.instanceId] = lamp;
       root.add(lamp);
-      root.add(
-        _buildLightSwitch(item.instanceId)
-          ..position.setValues(
-            bounds.max.x - .04,
-            math.min(.65, bounds.max.y * .65),
-            bounds.max.z + .05,
-          )
-          ..scale.setValues(.65, .65, .65),
-      );
+      // The lamp itself is the tap target; a separate floating wall rocker
+      // beside movable furniture has no physical support.
       _syncRoomLighting();
     }
     _threeJs!.scene.add(root);
@@ -3162,9 +3237,9 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
     sceneFurniture.selectionMaterial.color = three.Color.fromHex32(
       isValid ? (isSelected ? 0xe5b892 : 0xffffff) : 0xd76b60,
     );
-    sceneFurniture.selectionMaterial.opacity = isValid
-        ? (isSelected ? 0.4 : 0.0)
-        : 0.58;
+    // A basic-material fill remains bright even in an unlit room. Keep normal
+    // movement clear; only a rejected placement needs a faint red warning.
+    sceneFurniture.selectionMaterial.opacity = isValid ? 0.0 : 0.16;
     _setFurnitureVisualDarkened(sceneFurniture.visualRoot, darkenVisual);
   }
 
@@ -3427,12 +3502,27 @@ class _IsometricRoomViewState extends State<IsometricRoomView> {
   Future<void> _yieldSceneStep() => Future<void>.delayed(Duration.zero);
 
   void _syncSceneVisibility() {
+    if (!_renderActive) {
+      _dismissLightControl();
+      _sceneStartTimer?.cancel();
+      _sceneStartTimer = null;
+    }
     final threeJs = _threeJs;
     if (threeJs == null) {
+      if (_renderActive) _scheduleSceneBootstrap();
       return;
     }
 
-    threeJs.visible = widget.isActive;
+    threeJs.visible = _renderActive;
+    final ticker = threeJs.ticker;
+    if (!_renderActive) {
+      ticker?.stop();
+      _renderBudget.reset();
+    } else if (ticker != null && !ticker.isActive) {
+      threeJs.clock.getDelta();
+      _renderBudget.reset();
+      ticker.start();
+    }
   }
 }
 

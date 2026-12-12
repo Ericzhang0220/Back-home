@@ -14,8 +14,8 @@ class _PlanarReflection {
   /// How often a still view redraws, to pick up drifting clouds and the like.
   final double refreshSeconds;
 
-  static const int _width = 768;
-  static const int _height = 1536;
+  static const int _width = 384;
+  static const int _height = 768;
   // Wider than the real view, so ripples have something to pull in at the edge.
   static const double _margin = 1.2;
 
@@ -60,7 +60,11 @@ class _PlanarReflection {
     camera.updateMatrixWorld();
     final world = camera.matrixWorld.storage;
     // Facing back into the room: no water in view, so nothing to keep fresh.
-    if (world[10] < -0.2 && _renderTarget != null) {
+    if (world[10] < -0.2) {
+      return _renderTarget?.texture;
+    }
+    // Moving the view should not redraw the entire landscape on every frame.
+    if (_renderTarget != null && _sinceDraw < 0.1) {
       return _renderTarget!.texture;
     }
     var moved = camera.fov != _lastPose[16];

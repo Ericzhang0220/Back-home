@@ -8,6 +8,7 @@ import '../rooms/isometric_room_view.dart';
 import '../rooms/furniture_preview.dart';
 import '../rooms/room_gl_gate.dart';
 import '../rooms/room_state.dart';
+import '../settings/app_settings_controller.dart';
 
 class RoomEditScreen extends StatefulWidget {
   static const routeName = '/room/edit';
@@ -15,11 +16,13 @@ class RoomEditScreen extends StatefulWidget {
   const RoomEditScreen({
     super.key,
     required this.controller,
+    required this.settingsController,
     this.initialDefinitionId,
     this.initiallyShowStorage = false,
   });
 
   final RoomEditorController controller;
+  final AppSettingsController settingsController;
   final String? initialDefinitionId;
   final bool initiallyShowStorage;
 
@@ -326,13 +329,22 @@ class _RoomEditScreenState extends State<RoomEditScreen> {
       body: Stack(
         children: [
           Positioned.fill(
-            child: IsometricRoomView(
-              controller: _draftController,
-              isActive: true,
-              canMoveFurniture: true,
-              rotateSelectedWithDrag: _rotationMode,
-              placementViewRevision: _placementViewRevision,
-              onRotateSelectedBy: _rotateSelectedBy,
+            child: AnimatedBuilder(
+              animation: widget.settingsController,
+              builder: (context, _) => IsometricRoomView(
+                controller: _draftController,
+                isActive: true,
+                canMoveFurniture: true,
+                rotateSelectedWithDrag: _rotationMode,
+                placementViewRevision: _placementViewRevision,
+                onRotateSelectedBy: _rotateSelectedBy,
+                skyWeather: widget.settingsController.effectiveSkyWeather,
+                skyCloudCover: widget.settingsController.effectiveSkyCloudCover,
+                skyTimeOfDay: widget.settingsController.skyTimeOfDay,
+                outdoorEnvironment: widget.settingsController.outdoorEnvironment,
+                cameraRotateSensitivity:
+                    widget.settingsController.cameraRotateSensitivity,
+              ),
             ),
           ),
           Positioned.fill(

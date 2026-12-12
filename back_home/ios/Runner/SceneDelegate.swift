@@ -1,3 +1,4 @@
+import AVFAudio
 import Flutter
 import MediaPlayer
 import MusicKit
@@ -35,6 +36,9 @@ class SceneDelegate: FlutterSceneDelegate {
     )
     channel.setMethodCallHandler { call, result in
       switch call.method {
+      case "isExternalAudioPlaying":
+        let audioSession = AVAudioSession.sharedInstance()
+        result(audioSession.secondaryAudioShouldBeSilencedHint || audioSession.isOtherAudioPlaying)
       case "prepareFavoritesQueue":
         let arguments = call.arguments as? [String: Any]
         let limit = arguments?["limit"] as? Int ?? 30

@@ -5,6 +5,7 @@ import 'package:back_home/keyboard/keyboard_store.dart';
 import 'package:back_home/rooms/furniture_preview.dart';
 import 'package:back_home/rooms/room_state.dart';
 import 'package:back_home/screens/shop_screen.dart';
+import 'package:back_home/settings/app_settings_controller.dart';
 import 'package:back_home/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,6 +23,8 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final room = RoomEditorController();
+      final settings = AppSettingsController();
+      addTearDown(settings.dispose);
       final store = KeyboardStore(room);
       addTearDown(store.dispose);
       addTearDown(room.dispose);
@@ -31,7 +34,11 @@ void main() {
           theme: AppTheme.light(),
           builder: (context, child) =>
               KeyboardStoreScope(store: store, child: child!),
-          home: ShopScreen(controller: room, initialKeyboards: true),
+          home: ShopScreen(
+            controller: room,
+            settingsController: settings,
+            initialKeyboards: true,
+          ),
         ),
       );
       await tester.pumpAndSettle();

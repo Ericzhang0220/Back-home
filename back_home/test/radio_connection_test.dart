@@ -14,6 +14,17 @@ import 'package:music_kit/music_kit.dart';
 
 class _LocalPlayer extends Fake implements AudioPlayer {
   int playCount = 0;
+  AudioContext? audioContext;
+  @override
+  Future<void> setAudioContext(AudioContext ctx) async {
+    audioContext = ctx;
+  }
+
+  @override
+  Future<void> resume() async {
+    state = PlayerState.playing;
+  }
+
   @override
   PlayerState state = PlayerState.paused;
   @override
@@ -82,12 +93,16 @@ void main() {
   late BackgroundMusicController music;
   Object? queueError;
   int queueRequests = 0;
+  bool externalAudioPlaying = false;
+  int systemVolumeRequests = 0;
 
   setUp(() {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     IsometricRoomView.rendererEnabled = false;
     queueError = null;
     queueRequests = 0;
+    externalAudioPlaying = false;
+    systemVolumeRequests = 0;
     apple = _ApplePlayer();
     local = _LocalPlayer();
     settings = AppSettingsController();
@@ -98,6 +113,10 @@ void main() {
     );
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'isExternalAudioPlaying') {
+            return externalAudioPlaying;
+          }
+          if (call.method == 'setPlaybackVolume') systemVolumeRequests++;
           if (call.method == 'prepareFavoritesQueue') {
             queueRequests++;
             if (queueError case final error?) throw error;
@@ -106,6 +125,88 @@ void main() {
           return null;
         });
   });
+
+  test(
+    'opening the app preserves external music even after volume changes',
+    () async {
+      externalAudioPlaying = true;
+      await music.initialize();
+      expect(local.playCount, 0);
+      expect(
+        local.audioContext!.iOS.options,
+        contains(AVAudioSessionOptions.mixWithOthers),
+      );
+      expect(local.state, PlayerState.paused);
+      expect(music.statusMessage, contains('another app'));
+      settings.setMusicVolume(0.7);
+      await Future<void>.delayed(Duration.zero);
+      expect(local.state, PlayerState.paused);
+      expect(local.playCount, 0);
+      expect(systemVolumeRequests, 0);
+      expect(queueRequests, 0);
+    },
+  );
+
+  test(
+    'external playback pauses local music and releasing it resumes music',
+    () async {
+      await music.initialize();
+      expect(local.state, PlayerState.playing);
+      externalAudioPlaying = true;
+      await Future<void>.delayed(const Duration(milliseconds: 2100));
+      expect(local.state, PlayerState.paused);
+      externalAudioPlaying = false;
+      await Future<void>.delayed(const Duration(milliseconds: 2100));
+      expect(local.state, PlayerState.playing);
+      expect(local.playCount, 1);
+      expect(systemVolumeRequests, 0);
+      music.dispose();
+    },
+  );
+
+  test('returning to the app checks external music immediately', () async {
+    WidgetsBinding.instance.handleAppLifecycleStateChanged(
+      AppLifecycleState.resumed,
+    );
+    await music.initialize();
+    WidgetsBinding.instance.handleAppLifecycleStateChanged(
+      AppLifecycleState.inactive,
+    );
+    WidgetsBinding.instance.handleAppLifecycleStateChanged(
+      AppLifecycleState.hidden,
+    );
+    WidgetsBinding.instance.handleAppLifecycleStateChanged(
+      AppLifecycleState.paused,
+    );
+    externalAudioPlaying = true;
+    await Future<void>.delayed(const Duration(milliseconds: 2100));
+    // Background checks are suspended until the app becomes active again.
+    expect(local.state, PlayerState.playing);
+    WidgetsBinding.instance.handleAppLifecycleStateChanged(
+      AppLifecycleState.hidden,
+    );
+    WidgetsBinding.instance.handleAppLifecycleStateChanged(
+      AppLifecycleState.inactive,
+    );
+    WidgetsBinding.instance.handleAppLifecycleStateChanged(
+      AppLifecycleState.resumed,
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(local.state, PlayerState.paused);
+    music.dispose();
+  });
+
+  test(
+    'Apple Music failure does not start local music over external playback',
+    () async {
+      externalAudioPlaying = true;
+      apple.authorization = MusicAuthorizationStatusDenied();
+      expect(await music.switchToAppleMusic(), isFalse);
+      expect(local.playCount, 0);
+      expect(local.state, PlayerState.paused);
+      expect(systemVolumeRequests, 0);
+    },
+  );
   tearDown(() async {
     music.dispose();
     settings.dispose();
@@ -243,18 +344,22 @@ void main() {
     tester
         .widget<IsometricRoomView>(find.byType(IsometricRoomView))
         .onTapRadio!();
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(find.text('Apple Music favorites'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Radio'), findsOneWidget);
     expect(find.text('Apple Music permission is off.'), findsOneWidget);
     expect(music.source, MusicSource.builtIn);
     apple.authorization = MusicAuthorizationStatusAuthorized(null);
     await tester.tap(find.text('Apple Music favorites'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Radio'), findsNothing);
     expect(music.source, MusicSource.appleMusic);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
+    debugDefaultTargetPlatformOverride = null;
   });
 }

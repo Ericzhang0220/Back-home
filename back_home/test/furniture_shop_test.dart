@@ -5,6 +5,7 @@ import 'package:back_home/rooms/furniture_preview.dart';
 import 'package:back_home/rooms/furniture_thumbnail_painter.dart';
 import 'package:back_home/rooms/room_state.dart';
 import 'package:back_home/screens/shop_screen.dart';
+import 'package:back_home/settings/app_settings_controller.dart';
 import 'package:back_home/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -111,10 +112,12 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       final room = RoomEditorController();
       addTearDown(room.dispose);
+      final settings = AppSettingsController();
+      addTearDown(settings.dispose);
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.light(),
-          home: ShopScreen(controller: room),
+          home: ShopScreen(controller: room, settingsController: settings),
         ),
       );
       await tester.pumpAndSettle();

@@ -464,7 +464,10 @@ class _AppShellState extends State<AppShell> {
     try {
       final route = SwipeBackPageRoute<void>(
         settings: const RouteSettings(name: ShopScreen.routeName),
-        builder: (_) => ShopScreen(controller: _roomController),
+        builder: (_) => ShopScreen(
+          controller: _roomController,
+          settingsController: widget.settingsController,
+        ),
       );
       await _pageNavigator.currentState!.push(route);
       await route.completed;
