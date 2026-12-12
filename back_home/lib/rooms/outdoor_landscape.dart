@@ -315,7 +315,8 @@ abstract class OutdoorScene {
           ) /
           0.2;
       if (y < -2.8 || slope > 0.65) continue;
-      if (this is CityScene && (this as CityScene)._road.distanceTo(u, v) < 2.4) {
+      if (this is CityScene &&
+          (this as CityScene)._road.distanceTo(u, v) < 2.4) {
         continue;
       }
       final x = _worldX(u);
@@ -466,6 +467,14 @@ abstract class OutdoorScene {
     final offsetX = (-light.sunX / elevation).clamp(-reach, reach);
     final offsetZ = (-light.sunZ / elevation).clamp(-reach, reach);
     for (final tree in _shadows) {
+      // Keep a small contact shadow under the trunk even at low sun.
+      _stampShadow(
+        shadow,
+        tree.x,
+        tree.z,
+        (tree.radius * 0.42).clamp(0.55, 1.05),
+        light.shadowStrength,
+      );
       final stretch = math.sqrt(offsetX * offsetX + offsetZ * offsetZ);
       // Long shadows are cast as a row of soft discs along the sun line.
       final steps = math.max(1, (stretch * 1.2).ceil());

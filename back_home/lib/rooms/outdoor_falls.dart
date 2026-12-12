@@ -1,28 +1,13 @@
 part of 'outdoor_landscape.dart';
 
-/// Falling and running water drawn per pixel: waterfall curtains, cascades,
-/// plunge foam and spray.
-///
-/// Each vertex carries a flow coordinate (`along` the current, `across` it).
-/// The shader scrolls several layers of stretched noise down the flow at
-/// different speeds, so the water reads as streaks and threads rather than a
-/// smear, and cuts the thin edges into lace where the noise runs low. The
-/// noise is the same tiling field the open water uses ([_MirrorWater]), so
-/// falls and pool share one look.
-///
-/// To make water speed up as it falls, a builder can pass `along` that grows
-/// more slowly than distance (see [fallAlong]): the texture then covers more
-/// metres per second lower down and its streaks stretch out.
+/// Moving water and spray share a draw call. Sheets carry the distance
+/// along and across the flow. Spray carries height above impact and lateral
+/// distance instead, so the foam can rise independently of the water.
 class _FlowMesh {
   _FlowMesh({required this.speed});
 
-  /// Flow units per second at which the streaks travel.
   final double speed;
-
-  /// Texture tiles per flow unit along and across the current: stretched
-  /// hard along it, so the noise reads as streaks.
-  static const double alongScale = 0.055;
-  static const double acrossScale = 0.42;
+  final _spray = <double>[];
 
   final indices = <int>[];
   final _positions = <double>[];
@@ -67,13 +52,15 @@ class _FlowMesh {
       double edge,
     })
     Function(double s, double t)
-    at,
-  ) {
+    at, {
+    bool spray = false,
+  }) {
     final start = count;
     for (var row = 0; row < rows; row += 1) {
       for (var col = 0; col < cols; col += 1) {
         final p = at(row / (rows - 1), col / (cols - 1));
         _positions.addAll([p.x, p.y, p.z]);
+        _spray.add(spray ? 1 : 0);
         _flow.addAll([p.along, p.across, p.foamBias, p.edge]);
         _base.addAll([p.base.r, p.base.g, p.base.b, p.opacity]);
       }
@@ -115,6 +102,10 @@ class _FlowMesh {
         three.Float32BufferAttribute.fromList(_flow, 4),
       )
       ..setAttributeFromString(
+        'aSpray',
+        three.Float32BufferAttribute.fromList(_spray, 1),
+      )
+      ..setAttributeFromString(
         'aBase',
         three.Float32BufferAttribute.fromList(_base, 4),
       )
@@ -124,8 +115,6 @@ class _FlowMesh {
         'uTime': <String, dynamic>{'value': 0.0},
         'uNoise': <String, dynamic>{'value': _noise},
         'uSpeed': <String, dynamic>{'value': speed},
-        'uAlongScale': <String, dynamic>{'value': alongScale},
-        'uAcrossScale': <String, dynamic>{'value': acrossScale},
         'uLit': <String, dynamic>{'value': _lit},
         'uFoamColor': <String, dynamic>{'value': _foamColor},
         'uFog': <String, dynamic>{'value': _fog},
@@ -135,14 +124,17 @@ class _FlowMesh {
         'uKeyColor': <String, dynamic>{'value': _keyColor},
       },
       'vertexShader': '''
+attribute float aSpray;
 attribute vec4 aFlow;
 attribute vec4 aBase;
 varying vec3 vWorld;
+varying float vSpray;
 varying vec4 vFlow;
 varying vec4 vBase;
 void main() {
   vec4 world = modelMatrix * vec4(position, 1.0);
   vWorld = world.xyz;
+  vSpray = aSpray;
   vFlow = aFlow;
   vBase = aBase;
   gl_Position = projectionMatrix * viewMatrix * world;
@@ -152,8 +144,6 @@ void main() {
 uniform float uTime;
 uniform sampler2D uNoise;
 uniform float uSpeed;
-uniform float uAlongScale;
-uniform float uAcrossScale;
 uniform vec3 uLit;
 uniform vec3 uFoamColor;
 uniform vec3 uFog;
@@ -162,39 +152,47 @@ uniform float uSaturation;
 uniform vec3 uKeyLight;
 uniform vec3 uKeyColor;
 varying vec3 vWorld;
+varying float vSpray;
 varying vec4 vFlow;
 varying vec4 vBase;
 
-float field(vec2 p) {
-  // Stretch the soft noise to a full 0..1 swing.
-  return clamp((texture2D(uNoise, p).b - 0.5) * 1.9 + 0.5, 0.0, 1.0);
-}
-
+// B is the smooth component of the pool wave texture. RG contain
+// shorter, independent ripples which break up the edges of the foam.
 void main() {
-  float along = vFlow.x;
-  float across = vFlow.y;
   float t = uTime * uSpeed;
-  // Broad sheets drift slowly, streaks at the flow's pace, fine threads
-  // outrun both: parallax that reads as depth in the curtain. Each is
-  // stretched hard along the flow so it reads as streaks, not blobs.
-  float sheets = field(vec2(across * uAcrossScale * 0.22 + 0.13,
-                            (along - t * 0.7) * uAlongScale * 0.6));
-  float streaks = field(vec2(across * uAcrossScale + 0.41,
-                             (along - t) * uAlongScale));
-  float threads = field(vec2(across * uAcrossScale * 2.7 + 0.77,
-                             (along - t * 1.35) * uAlongScale * 1.8));
-  float n = sheets * 0.3 + streaks * 0.45 + threads * 0.25;
-
-  float foam = clamp(smoothstep(0.4, 0.68, n) + vFlow.z, 0.0, 1.0);
-  vec3 water = vBase.rgb * uLit;
-  vec3 color = mix(water, uFoamColor, foam);
-  // Shadowed folds between the sheets, sun-caught threads on top.
-  color *= 0.8 + 0.32 * sheets;
-  float glint = smoothstep(0.62, 0.8, threads) * smoothstep(0.45, 0.7, streaks);
-  vec3 toKey = normalize(uKeyLight - vWorld);
-  float sunward = 0.5 + 0.5 * max(toKey.y, 0.0);
-  color += (uKeyColor * 0.35 + uFoamColor * 0.15) * glint * sunward;
-
+  vec3 color;
+  float alpha;
+  if (vSpray > 0.5) {
+    float h = vFlow.x;
+    vec2 p = vec2(vFlow.y, h - t * 0.56);
+    vec3 curl = texture2D(uNoise, p * 0.48).rgb - 0.5;
+    vec2 q = p * 1.7 + curl.rg * 0.32;
+    vec3 bubbles = texture2D(uNoise, q).rgb - 0.5;
+    float flecks = texture2D(uNoise, q * 2.37 + vec2(0.0, t * 0.43)).r;
+    float density = curl.b * 0.47 + bubbles.b * 0.42 +
+                    bubbles.g * 0.52 + flecks * 0.55;
+    float cutoff = 0.63 - vFlow.w * 0.7;
+    alpha = vBase.a * smoothstep(cutoff - 0.06, cutoff + 0.05, density);
+    color = uFoamColor * (0.97 + density * 0.22);
+  } else {
+    // Bend the current at two scales. The broad folds carry the colour,
+    // with only a fraction of the fine detail catching direct light.
+    vec2 p = vFlow.yx;
+    vec3 folds = texture2D(uNoise, p * vec2(0.19, 0.14)
+                            - vec2(0.0, t * 0.10)).rgb - 0.5;
+    vec2 q = vec2(p.x + folds.b * 0.24, p.y - t);
+    vec3 eddy = texture2D(uNoise, q * vec2(0.61, 0.31)).rgb - 0.5;
+    vec3 fine = texture2D(uNoise, q * vec2(1.84, 0.65)
+                         + eddy.rg * 0.085 + vec2(0.0, -t * 0.08)).rgb - 0.5;
+    float n = 0.5 + folds.b * 0.54 + eddy.b * 0.53 + fine.b * 0.37
+                  + fine.r * 0.28;
+    float foam = clamp(smoothstep(0.29, 0.85, n) * 0.66 + vFlow.z, 0.0, 1.0);
+    color = mix(vBase.rgb * uLit, uFoamColor, foam);
+    float sunward = max(normalize(uKeyLight - vWorld).y, 0.0);
+    color += uKeyColor * sunward * 0.15 * smoothstep(0.64, 0.87, n);
+    alpha = vBase.a * (0.93 + foam * 0.07) *
+            smoothstep(0.08, 0.55, vFlow.w + (n - 0.5) * 0.78);
+  }
   float grey = dot(color, vec3(0.3, 0.55, 0.15));
   color = grey + (color - grey) * uSaturation;
 
@@ -203,9 +201,6 @@ void main() {
   float haze = (1.0 - exp(-far * far * 1.6)) * uFogAmount;
   color = mix(color, uFog, haze);
 
-  // Solid where it runs white, glassy where it's thin; thin edges tear.
-  float alpha = vBase.a * mix(0.6, 1.0, foam);
-  alpha *= smoothstep(0.08, 0.5, vFlow.w + (n - 0.5) * 0.9);
   gl_FragColor = vec4(color, alpha);
 }
 ''',
@@ -233,7 +228,7 @@ void main() {
       sky.b * light.ambientStrength + sun.b * light.sunStrength * 0.7,
     );
     _lit.setValues(lit.r, lit.g, lit.b);
-    _foamColor.setValues(lit.r * 0.95, lit.g * 0.95, lit.b * 0.95);
+    _foamColor.setValues(lit.r * 0.92, lit.g * 0.99, lit.b * 1.09);
     final fog = _Rgb.hex(light.fog);
     _fog.setValues(fog.r, fog.g, fog.b);
     final key = sun.scale(light.clearness * (0.3 + 0.7 * light.daylight));

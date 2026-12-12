@@ -584,13 +584,18 @@ extension _TreeKit on OutdoorScene {
         : _Rgb.lerp(_leafShade(color), color, ramp * 2);
     final card = tone.scale(1.25 + random.nextDouble() * 0.25);
 
+    // Leave a gutter before the bark cells. Mip filtering at a distance
+    // otherwise draws thin lines along the outer edges of the crowns.
     final (u0, v0, u1, v1) = _LeafAtlas.instance.cell(atlasCell);
+    final edgeV = atlasCell == _LeafAtlas.far || atlasCell == _LeafAtlas.middle
+        ? v1 - 0.006
+        : v1;
     final base = _leaves.count;
     for (final (a, b, u, v) in [
       (-1.0, -1.0, u0, v0),
       (1.0, -1.0, u1, v0),
-      (1.0, 1.0, u1, v1),
-      (-1.0, 1.0, u0, v1),
+      (1.0, 1.0, u1, edgeV),
+      (-1.0, 1.0, u0, edgeV),
     ]) {
       final px = cx + (tx * cr + bx * sr) * a + (-tx * sr + bx * cr) * b;
       final py = cy + (ty * cr + by * sr) * a + (-ty * sr + by * cr) * b;
@@ -723,17 +728,17 @@ extension _TreeKit on OutdoorScene {
     }
     final rings = detail == 2 ? 14 : 6;
     final sides = detail == 2 ? 16 : 9;
-    final leanX = (random.nextDouble() - 0.5) * scale * 0.3;
+    final leanX = (random.nextDouble() - 0.5) * scale * 0.43;
     final leanZ = (random.nextDouble() - 0.5) * scale * 0.3;
     final wobble = random.nextDouble() * math.pi * 2;
-    final bottomY = baseY - 0.12;
+    final bottomY = baseY - 0.18 * scale;
     // Continue the tapered trunk into the crown. Branch roots overlap its
     // interior instead of meeting an exposed, flat-ended stump.
     final topY = baseY + trunkHeight + scale * 0.7;
     (double, double, double) spine(double t) {
       final bend = math.pow(t, 1.4);
       return (
-        x + leanX * bend + math.sin(t * math.pi * 1.3 + wobble) * scale * 0.035,
+        x + leanX * bend + math.sin(t * math.pi * 1.3 + wobble) * scale * 0.053,
         bottomY + (topY - bottomY) * t,
         z + leanZ * bend + math.cos(t * math.pi * 1.1 + wobble) * scale * 0.03,
       );
@@ -752,23 +757,23 @@ extension _TreeKit on OutdoorScene {
     const birchMark = _Rgb.hex(0x37322C);
     final ridgeDepth = detail == 2 ? 0.16 : 0.1;
     final points = <(double, double, double)>[];
-    final normals = <(double, double, double)>[];
+
     final colors = <_Rgb>[];
     for (var i = 0; i <= rings; i += 1) {
-      final t = i / rings;
+      // Spend more rings where the trunk rolls into the root collar.
+      final t = math.pow(i / rings, 1.25).toDouble();
       final c = spine(t);
-      final flare = math.exp(-t * 7);
+      final flare = math.exp(-t * 9);
       final radius =
-          scale * (0.165 - 0.15 * math.pow(t, 1.8)) + scale * 0.15 * flare;
+          scale * (0.147 - 0.132 * math.pow(t, 1.65) + 0.125 * flare);
       for (var j = 0; j <= sides; j += 1) {
         final a = j / sides * math.pi * 2;
         final ridge = ridges[j];
         final buttress =
-            math.pow(math.max(0.0, math.cos(a * 2.5 + buttressPhase)), 3) *
-            flare;
-        final r = radius * (1 + (ridge - 0.5) * ridgeDepth + buttress * 0.55);
+            math.pow(math.max(0.0, math.cos(a * 3 + buttressPhase)), 3) * flare;
+        final r = radius * (1 + (ridge - 0.5) * ridgeDepth + buttress * 0.33);
         points.add((c.$1 + math.cos(a) * r, c.$2, c.$3 + math.sin(a) * r));
-        normals.add((math.cos(a), 0.12, math.sin(a)));
+
         // Furrows dark, ridges catching the light, paler toward the foot.
         var color = _Rgb.lerp(
           barkLight,
@@ -799,21 +804,64 @@ extension _TreeKit on OutdoorScene {
     for (var i = 0; i <= rings; i += 1) {
       colors[i * stride + sides] = colors[i * stride];
     }
+    // Shape each root in the trunk's own rings. The bark and lighting
+    // continue uninterrupted from the trunk down into the soil.
+    if (detail == 2) {
+      final roots = 4 + random.nextInt(2);
+      for (var root = 0; root < roots; root++) {
+        final angle =
+            root * 2 * math.pi / roots +
+            buttressPhase +
+            random.nextDouble() * 0.48;
+        final reach =
+            scale * (birch ? 0.16 : 0.24) * (0.68 + random.nextDouble() * 0.65);
+        for (var i = 0; i < rings; i++) {
+          final h = (points[i * stride].$2 - baseY) / scale;
+          if (h > 0.55) break;
+          final falloff = math.pow(1 - _smoothstep(-0.18, 0.54, h), 2);
+          for (var j = 0; j <= sides; j++) {
+            final a = j * 2 * math.pi / sides;
+            final ridge = math.pow(
+              math.max(0.0, math.cos(a - angle + h * 0.38)),
+              16,
+            );
+            final offset = reach * falloff * ridge;
+            final k = i * stride + j;
+            final p = points[k];
+            points[k] = (
+              p.$1 + math.cos(a) * offset,
+              p.$2,
+              p.$3 + math.sin(a) * offset,
+            );
+          }
+        }
+      }
+    }
     final (u0, v0, u1, v1) = _LeafAtlas.instance.cell(barkCell);
     final base = _leaves.count;
     for (var k = 0; k < points.length; k += 1) {
       final p = points[k];
-      final n = normals[k];
       final ring = k ~/ stride;
+      final col = k % stride;
+      final left = points[ring * stride + (col + sides - 1) % sides];
+      final right = points[ring * stride + (col + 1) % sides];
+      final below = points[ring == 0 ? k : k - stride];
+      final above = points[ring == rings ? k : k + stride];
+      final dx = right.$1 - left.$1, dz = right.$3 - left.$3;
+      final dy = above.$2 - below.$2;
+      final nx = dy * dz, nz = -dy * dx;
+      final ny = (above.$3 - below.$3) * dx - (above.$1 - below.$1) * dz;
+      final length = math.sqrt(nx * nx + ny * ny + nz * nz) + 1e-9;
+      final ground = _smoothstep(-0.08, 0.31, (p.$2 - baseY) / scale);
       _leaves.vertex(
         p.$1,
         p.$2,
         p.$3,
-        n.$1,
-        n.$2,
-        n.$3,
-        colors[k].scale(1.25),
-        ao: 0.55 + 0.45 * ring / rings,
+        nx / length,
+        ny / length,
+        nz / length,
+        colors[k].scale(0.62 + 0.63 * ground),
+        ao: 0.43 + 0.25 * ground + 0.32 * ring / rings,
       );
       _leaves._uvs.addAll([
         u0 + (u1 - u0) * (k % stride) / sides,
@@ -831,49 +879,14 @@ extension _TreeKit on OutdoorScene {
       }
     }
     if (detail == 2) {
-      // Roots arch out of the buttresses and dive into the ground.
-      final roots = 4 + random.nextInt(2);
-      for (var i = 0; i < roots; i += 1) {
-        final a =
-            i / roots * math.pi * 2 +
-            buttressPhase / 2.5 +
-            random.nextDouble() * 0.4;
-        final reach = scale * (0.55 + random.nextDouble() * 0.3);
-        final start = (
-          x + math.cos(a) * scale * 0.18,
-          baseY + scale * 0.22,
-          z + math.sin(a) * scale * 0.18,
-        );
-        final knee = (
-          x + math.cos(a) * reach * 0.55,
-          baseY + scale * 0.05,
-          z + math.sin(a) * reach * 0.55,
-        );
-        final end = (
-          x + math.cos(a) * reach,
-          baseY - 0.14,
-          z + math.sin(a) * reach,
-        );
-        _addBranch(
-          start,
-          knee,
-          end,
-          scale * 0.11,
-          scale * 0.012,
-          color: barkLight,
-          barkCell: barkCell,
-          sides: 7,
-          rings: 4,
-        );
-      }
-      // Now and then, the stub of a lost branch.
+      // Now and then, a slender side shoot curves up into the crown.
       if (random.nextDouble() < 0.5) {
-        final from = spine(0.45 + random.nextDouble() * 0.3);
+        final from = spine(0.44 + random.nextDouble() * 0.12);
         final a = random.nextDouble() * math.pi * 2;
         final end = (
-          from.$1 + math.cos(a) * scale * 0.32,
-          from.$2 + scale * 0.12,
-          from.$3 + math.sin(a) * scale * 0.32,
+          from.$1 + math.cos(a) * scale * 0.64,
+          baseY + trunkHeight + scale * 0.66,
+          from.$3 + math.sin(a) * scale * 0.64,
         );
         _addBranch(
           (
@@ -883,16 +896,16 @@ extension _TreeKit on OutdoorScene {
           ),
           (
             (from.$1 + end.$1) / 2,
-            (from.$2 + end.$2) / 2 - scale * 0.02,
+            (from.$2 + end.$2) / 2 - scale * 0.19,
             (from.$3 + end.$3) / 2,
           ),
           end,
-          scale * 0.07,
-          scale * 0.04,
+          scale * 0.061,
+          scale * 0.009,
           color: bark.scale(0.9),
           barkCell: barkCell,
           sides: 7,
-          rings: 3,
+          rings: 5,
         );
       }
     }
@@ -1084,16 +1097,31 @@ extension _TreeKit on OutdoorScene {
       );
     }
 
-    _addBranch(
-      (x, baseY - 0.1, z),
-      axis(0.45),
-      axis(0.9),
-      scale * 0.14,
-      scale * 0.03,
+    // A continuous root collar and taper on the same axis as the boughs.
+    final levels = near
+        ? const [
+            -0.05,
+            0.0,
+            0.024,
+            0.064,
+            0.13,
+            0.21,
+            0.32,
+            0.45,
+            0.59,
+            0.74,
+            0.9,
+          ]
+        : const [-0.04, 0.08, 0.31, 0.58, 0.9];
+    _addTube(
+      [for (final t in levels) t < 0 ? (x, baseY + total * t, z) : axis(t)],
+      [
+        for (final t in levels)
+          scale * (0.135 - 0.12 * t + 0.14 * math.exp(-math.max(t, 0) * 39)),
+      ],
       color: const _Rgb.hex(0x5A4638),
       barkCell: _LeafAtlas.bark,
       sides: near ? 12 : 7,
-      rings: near ? 10 : 4,
     );
     final hue = random.nextDouble();
     final reachToward = random.nextDouble() * math.pi * 2;
